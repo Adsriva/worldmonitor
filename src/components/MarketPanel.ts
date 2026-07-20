@@ -1,45 +1,9 @@
 import { Panel } from './Panel';
 import { t } from '@/services/i18n';
-import type { MarketData, CryptoData, TokenData } from '@/types';
-import { formatPrice, formatChange, getChangeClass, getHeatmapClass } from '@/utils';
+import type { CryptoData, TokenData } from '@/types';
+import { formatChange, getChangeClass, getHeatmapClass } from '@/utils';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
 import { miniSparkline } from '@/utils/sparkline';
-import { SITE_VARIANT } from '@/config';
-import { createWatchlistButton } from './watchlist-modal';
-
-export class MarketPanel extends Panel {
-  constructor() {
-    super({ id: 'markets', title: t('panels.markets'), infoTooltip: t('components.markets.infoTooltip') });
-    this.header.appendChild(createWatchlistButton());
-  }
-
-  public renderMarkets(data: MarketData[], rateLimited?: boolean): void {
-    if (data.length === 0) {
-      this.showRetrying(rateLimited ? t('common.rateLimitedMarket') : t('common.failedMarketData'));
-      return;
-    }
-
-    const html = data
-      .map(
-        (stock) => `
-      <div class="market-item">
-        <div class="market-info">
-          <span class="market-name">${escapeHtml(stock.name)}</span>
-          <span class="market-symbol">${escapeHtml(stock.display)}</span>
-        </div>
-        <div class="market-data">
-          ${miniSparkline(stock.sparkline, stock.change)}
-          <span class="market-price">${formatPrice(stock.price!)}</span>
-          <span class="market-change ${getChangeClass(stock.change!)}">${formatChange(stock.change!)}</span>
-        </div>
-      </div>
-    `
-      )
-      .join('');
-
-    this.setSafeContent(unsafeRawHtml(html, 'legacy Panel.setContent() migration'));
-  }
-}
 
 export interface SectorValuation {
   trailingPE: number | null;
@@ -244,14 +208,6 @@ export class HeatmapPanel extends Panel {
   }
 }
 
-interface EcbFxRateItem {
-  currency: string;
-  rate: number;
-  change1d?: number | null;
-}
-
-type CommoditiesTab = 'commodities' | 'fx' | 'xau';
-
 // Use the generated types directly — never hand-roll a subset, which silently
 // drifts when the proto gains fields.
 import type {
@@ -364,148 +320,6 @@ interface HyperliquidFlowView {
 
 // CCYUSD=X (e.g. EURUSD): USD is quote, rate = USD/FC → XAU_FC = XAU_USD / rate
 // USDCCY=X (e.g. USDJPY, USDCHF): USD is base, rate = FC/USD → XAU_FC = XAU_USD * rate
-const XAU_CURRENCY_CONFIG: Array<{ symbol: string; label: string; flag: string; multiply: boolean }> = [
-  { symbol: 'EURUSD=X',  label: 'EUR', flag: '🇪🇺', multiply: false },
-  { symbol: 'GBPUSD=X',  label: 'GBP', flag: '🇬🇧', multiply: false },
-  { symbol: 'USDJPY=X',  label: 'JPY', flag: '🇯🇵', multiply: true  },
-  { symbol: 'USDCNY=X',  label: 'CNY', flag: '🇨🇳', multiply: true  },
-  { symbol: 'USDINR=X',  label: 'INR', flag: '🇮🇳', multiply: true  },
-  { symbol: 'AUDUSD=X',  label: 'AUD', flag: '🇦🇺', multiply: false },
-  { symbol: 'USDCHF=X',  label: 'CHF', flag: '🇨🇭', multiply: true  },
-  { symbol: 'USDCAD=X',  label: 'CAD', flag: '🇨🇦', multiply: true  },
-  { symbol: 'USDTRY=X',  label: 'TRY', flag: '🇹🇷', multiply: true  },
-];
-
-export class CommoditiesPanel extends Panel {
-  private _tab: CommoditiesTab = 'commodities';
-  private _commodityData: Array<{ display: string; price: number | null; change: number | null; sparkline?: number[]; symbol?: string }> = [];
-  private _fxRates: EcbFxRateItem[] = [];
-
-  constructor() {
-    super({ id: 'commodities', title: t('panels.commodities'), infoTooltip: t('components.commodities.infoTooltip') });
-
-    this.content.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
-      const tab = btn?.dataset.tab;
-      if (
-        tab === 'commodities' ||
-        tab === 'fx' ||
-        (tab === 'xau' && SITE_VARIANT === 'commodity')
-      ) {
-        this._tab = tab as CommoditiesTab;
-        this._render();
-      }
-    });
-  }
-
-  public renderCommodities(data: Array<{ symbol?: string; display: string; price: number | null; change: number | null; sparkline?: number[] }>): void {
-    this._commodityData = data;
-    this._render();
-  }
-
-  public updateFxRates(rates: EcbFxRateItem[]): void {
-    this._fxRates = rates;
-    this._render();
-  }
-
-  private _buildTabBar(hasFx: boolean, hasXau: boolean): string {
-    const firstTabLabel = 'Commodities';
-    const tabs: string[] = [
-      `<button class="panel-tab${this._tab === 'commodities' ? ' active' : ''}" data-tab="commodities" style="font-size:11px;padding:3px 10px">${firstTabLabel}</button>`,
-    ];
-    if (hasFx) tabs.push(`<button class="panel-tab${this._tab === 'fx' ? ' active' : ''}" data-tab="fx" style="font-size:11px;padding:3px 10px">EUR FX</button>`);
-    if (hasXau) tabs.push(`<button class="panel-tab${this._tab === 'xau' ? ' active' : ''}" data-tab="xau" style="font-size:11px;padding:3px 10px">XAU/FX</button>`);
-    return tabs.length > 1 ? `<div style="display:flex;gap:4px;margin-bottom:8px">${tabs.join('')}</div>` : '';
-  }
-
-  private _renderXau(): string {
-    const gcf = this._commodityData.find(d => d.symbol === 'GC=F' && d.price !== null);
-    if (!gcf?.price) return `<div style="padding:8px;color:var(--text-dim);font-size:12px">Gold price unavailable</div>`;
-
-    const goldUsd = gcf.price;
-    const fxMap = new Map(this._commodityData.filter(d => d.symbol?.endsWith('=X')).map(d => [d.symbol!, d]));
-
-    const rows = XAU_CURRENCY_CONFIG.map(cfg => {
-      const fx = fxMap.get(cfg.symbol);
-      if (!fx?.price || !Number.isFinite(fx.price)) return null;
-      const xauPrice = cfg.multiply ? goldUsd * fx.price : goldUsd / fx.price;
-      if (!Number.isFinite(xauPrice) || xauPrice <= 0) return null;
-      const formatted = Math.round(xauPrice).toLocaleString();
-      return `<div class="commodity-item">
-        <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-        <div class="commodity-price" style="font-size:11px">${escapeHtml(formatted)}</div>
-      </div>`;
-    }).filter(Boolean);
-
-    if (rows.length === 0) {
-      const placeholders = XAU_CURRENCY_CONFIG.map(cfg =>
-        `<div class="commodity-item">
-          <div class="commodity-name">${escapeHtml(cfg.flag)} XAU/${escapeHtml(cfg.label)}</div>
-          <div class="commodity-price" style="font-size:11px">--</div>
-        </div>`
-      ).join('');
-      return `<div class="commodities-grid">${placeholders}</div><div style="margin-top:6px;font-size:9px;color:var(--text-dim)">FX rates unavailable</div>`;
-    }
-    return `<div class="commodities-grid">${rows.join('')}</div><div style="margin-top:6px;font-size:9px;color:var(--text-dim)">Computed from GC=F + Yahoo FX</div>`;
-  }
-
-  private _render(): void {
-    const hasFx = this._fxRates.length > 0;
-    const hasXau = SITE_VARIANT === 'commodity' && this._commodityData.some(d => d.symbol === 'GC=F' && d.price !== null);
-    if (this._tab === 'xau' && !hasXau) this._tab = 'commodities';
-    const tabBar = this._buildTabBar(hasFx, hasXau);
-
-    if (this._tab === 'fx' && hasFx) {
-      const items = this._fxRates.map(r => {
-        const change = r.change1d ?? null;
-        const changeStr = change !== null ? `${change >= 0 ? '+' : ''}${change.toFixed(4)}` : '';
-        const changeClass = change === null ? '' : change >= 0 ? 'change-positive' : 'change-negative';
-        return `<div class="commodity-item">
-          <div class="commodity-name">EUR/${escapeHtml(r.currency)}</div>
-          <div class="commodity-price">${escapeHtml(r.rate.toFixed(4))}</div>
-          ${changeStr ? `<div class="commodity-change ${escapeHtml(changeClass)}">${escapeHtml(changeStr)}</div>` : ''}
-        </div>`;
-      }).join('');
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div class="commodities-grid">${items}</div><div style="margin-top:6px;font-size:9px;color:var(--text-dim)">Source: ECB</div>`, 'legacy Panel.setContent() migration'));
-      return;
-    }
-
-    if (this._tab === 'xau' && hasXau) {
-      this.setSafeContent(unsafeRawHtml(tabBar + this._renderXau(), 'legacy Panel.setContent() migration'));
-      return;
-    }
-
-    // Metals/Commodities tab — exclude FX and spot gold symbols from the display grid.
-    // Require a finite numeric price: the feed sometimes omits `price` (undefined),
-    // and `d.price !== null` lets undefined through to `formatPrice(c.price!)`
-    // (WORLDMONITOR-SH). A finite-price guard also keeps the adjacent `c.change!`
-    // row meaningful (a record with no price carries no usable change either).
-    const validData = this._commodityData.filter(
-      (d) => typeof d.price === 'number' && Number.isFinite(d.price) && !d.symbol?.endsWith('=X'),
-    );
-    if (validData.length === 0) {
-      if (!hasFx) {
-        this.showRetrying(t('common.failedCommodities'));
-        return;
-      }
-      this.setSafeContent(unsafeRawHtml(tabBar + `<div style="padding:8px;color:var(--text-dim);font-size:12px">${t('common.failedCommodities')}</div>`, 'legacy Panel.setContent() migration'));
-      return;
-    }
-
-    const grid = '<div class="commodities-grid">' +
-      validData.map(c => `
-        <div class="commodity-item">
-          <div class="commodity-name">${escapeHtml(c.display)}</div>
-          ${miniSparkline(c.sparkline, c.change, 60, 18)}
-          <div class="commodity-price">${formatPrice(c.price!)}</div>
-          <div class="commodity-change ${getChangeClass(c.change!)}">${formatChange(c.change!)}</div>
-        </div>
-      `).join('') + '</div>';
-
-    this.setSafeContent(unsafeRawHtml(tabBar + grid, 'legacy Panel.setContent() migration'));
-  }
-}
-
 export class CryptoPanel extends Panel {
   constructor() {
     super({ id: 'crypto', title: t('panels.crypto'), infoTooltip: t('components.crypto.infoTooltip') });

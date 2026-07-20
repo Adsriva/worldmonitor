@@ -559,50 +559,19 @@ export class App {
     if (shouldPrime('market-breadth')) {
       primeTask('marketBreadth', () => this.dataLoader.loadMarketBreadth());
     }
-    if (shouldPrimeAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex'])) {
+    if (shouldPrimeAny(['heatmap', 'crypto', 'energy-complex'])) {
       primeTask('markets', () => this.dataLoader.loadMarkets());
-    }
-    if (shouldPrime('polymarket')) {
-      primeTask('predictions', () => this.dataLoader.loadPredictions());
     }
     if (shouldPrime('economic')) {
       primeTask('fred', () => this.dataLoader.loadFredData());
       primeTask('spending', () => this.dataLoader.loadGovernmentSpending());
       primeTask('bis', () => this.dataLoader.loadBisData());
     }
-    if (shouldPrime('global-procurement') && hasPremiumAccess()) {
-      primeTask('global-tenders', () => this.dataLoader.loadGlobalTenders());
-    }
     if (shouldPrime('energy-complex')) {
       primeTask('oil', () => this.dataLoader.loadOilAnalytics());
     }
-    // trade-policy moved into the _wmAccess block below — see fix for
-    // anonymous 401 bug where loadTradePolicy fired 6 PRO-gated RPCs
-    // unconditionally on every page load.
     if (shouldPrime('supply-chain')) {
       primeTask('supplyChain', () => this.dataLoader.loadSupplyChain());
-    }
-    if (shouldPrime('cross-source-signals')) {
-      primeTask('crossSourceSignals', () => this.dataLoader.loadCrossSourceSignals());
-    }
-
-    const _wmAccess = hasPremiumAccess();
-    if (_wmAccess) {
-      if (shouldPrime('trade-policy')) {
-        primeTask('tradePolicy', () => this.dataLoader.loadTradePolicy());
-      }
-      if (shouldPrime('stock-analysis')) {
-        primeTask('stockAnalysis', () => this.dataLoader.loadStockAnalysis());
-      }
-      if (shouldPrime('stock-backtest')) {
-        primeTask('stockBacktest', () => this.dataLoader.loadStockBacktest());
-      }
-      if (shouldPrime('daily-market-brief')) {
-        primeTask('dailyMarketBrief', () => this.dataLoader.loadDailyMarketBrief());
-      }
-      if (shouldPrime('market-implications')) {
-        primeTask('marketImplications', () => this.dataLoader.loadMarketImplications());
-      }
     }
 
     if (tasks.length > 0) {
@@ -818,8 +787,14 @@ export class App {
     }
 
     if (storageAvailable) {
-      // One-time migration: prune removed panel keys from stored settings and order
-      const PANEL_PRUNE_KEY = 'worldmonitor-panel-prune-v1';
+      // One-time migration: prune removed panel keys from stored settings and order.
+      // Bumped to v2: this session removed insights/forecast/stock-analysis/stock-backtest/
+      // daily-market-brief/chat-analyst/global-procurement/trade-policy/latest-brief/
+      // market-implications, then strategic-posture/polymarket/markets/commodities/
+      // cross-source-signals — existing users' stored panelSettings/order still carry
+      // those keys and would otherwise render permanently-stuck deferred-shell skeletons
+      // (no lazy panel creator is registered for a removed key).
+      const PANEL_PRUNE_KEY = 'worldmonitor-panel-prune-v2';
       if (!localStorage.getItem(PANEL_PRUNE_KEY)) {
         const validKeys = new Set(Object.keys(ALL_PANELS));
         let pruned = false;
@@ -966,7 +941,6 @@ export class App {
       speciesPanel: null,
       renewablePanel: null,
       authModal: null,
-      authHeaderWidget: null,
       tvMode: null,
       happyAllItems: [],
       isDestroyed: false,
@@ -1421,18 +1395,8 @@ export class App {
         // test in tests/premium-loaders-fan-out-coverage.test.mts asserts
         // every `hasPremiumAccess() && shouldLoad('X')` gate in data-loader.ts
         // has a matching call here.
-        void this.dataLoader.loadTradePolicy();
-        void this.dataLoader.loadStockAnalysis();
-        void this.dataLoader.loadStockBacktest();
-        void this.dataLoader.loadDailyMarketBrief();
-        void this.dataLoader.loadMarketImplications();
         void this.dataLoader.loadWsbTickers();
         void this.dataLoader.loadResilienceRanking();
-        void this.dataLoader.loadGlobalTenders();
-      } else if (!nowPremium && hadPremium) {
-        // Pro data must not remain visible or available from the client cache
-        // after sign-out, expiry, or downgrade.
-        void this.dataLoader.clearGlobalTenders();
       }
       _prevHadPremium = nowPremium;
     };
@@ -2055,26 +2019,13 @@ export class App {
           name: 'markets',
           fn: () => this.dataLoader.loadMarkets(),
           intervalMs: REFRESH_INTERVALS.markets,
-          condition: () => this.isAnyPanelNearViewport(['markets', 'heatmap', 'commodities', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens']),
-        },
-        {
-          name: 'predictions',
-          fn: () => this.dataLoader.loadPredictions(),
-          intervalMs: REFRESH_INTERVALS.predictions,
-          condition: () => this.isPanelNearViewport('polymarket'),
-        },
-        {
-          name: 'forecasts',
-          fn: () => this.dataLoader.loadForecasts(),
-          intervalMs: REFRESH_INTERVALS.forecasts,
-          condition: () => this.isPanelNearViewport('forecast'),
+          condition: () => this.isAnyPanelNearViewport(['heatmap', 'crypto', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens']),
         },
         { name: 'pizzint', fn: () => this.dataLoader.loadPizzInt(), intervalMs: REFRESH_INTERVALS.pizzint, condition: () => SITE_VARIANT === 'full' },
         { name: 'natural', fn: () => this.dataLoader.loadNatural(), intervalMs: REFRESH_INTERVALS.natural, condition: () => this.state.mapLayers.natural },
         { name: 'weather', fn: () => this.dataLoader.loadWeatherAlerts(), intervalMs: REFRESH_INTERVALS.weather, condition: () => this.state.mapLayers.weather },
         { name: 'fred', fn: () => this.dataLoader.loadFredData(), intervalMs: REFRESH_INTERVALS.fred, condition: () => this.isPanelNearViewport('economic') },
         { name: 'spending', fn: () => this.dataLoader.loadGovernmentSpending(), intervalMs: REFRESH_INTERVALS.spending, condition: () => this.isPanelNearViewport('economic') },
-        { name: 'global-tenders', fn: () => this.dataLoader.loadGlobalTenders(), intervalMs: REFRESH_INTERVALS.spending, condition: () => hasPremiumAccess() && this.isPanelNearViewport('global-procurement') },
         { name: 'bis', fn: () => this.dataLoader.loadBisData(), intervalMs: REFRESH_INTERVALS.bis, condition: () => this.isPanelNearViewport('economic') },
         { name: 'oil', fn: () => this.dataLoader.loadOilAnalytics(), intervalMs: REFRESH_INTERVALS.oil, condition: () => this.isPanelNearViewport('energy-complex') },
         { name: 'firms', fn: () => this.dataLoader.loadFirmsData(), intervalMs: REFRESH_INTERVALS.firms, condition: () => this.shouldRefreshFirms() },
@@ -2089,33 +2040,6 @@ export class App {
           }, intervalMs: REFRESH_INTERVALS.cyberThreats, condition: () => CYBER_LAYER_ENABLED && this.state.mapLayers.cyberThreats
         },
       ]);
-    }
-
-    if (SITE_VARIANT === 'finance') {
-      this.refreshScheduler.scheduleRefresh(
-        'stock-analysis',
-        () => this.dataLoader.loadStockAnalysis(),
-        REFRESH_INTERVALS.stockAnalysis,
-        () => hasPremiumAccess() && this.isPanelNearViewport('stock-analysis'),
-      );
-      this.refreshScheduler.scheduleRefresh(
-        'daily-market-brief',
-        () => this.dataLoader.loadDailyMarketBrief(),
-        REFRESH_INTERVALS.dailyMarketBrief,
-        () => hasPremiumAccess() && this.isPanelNearViewport('daily-market-brief'),
-      );
-      this.refreshScheduler.scheduleRefresh(
-        'stock-backtest',
-        () => this.dataLoader.loadStockBacktest(),
-        REFRESH_INTERVALS.stockBacktest,
-        () => hasPremiumAccess() && this.isPanelNearViewport('stock-backtest'),
-      );
-      this.refreshScheduler.scheduleRefresh(
-        'market-implications',
-        () => this.dataLoader.loadMarketImplications(),
-        REFRESH_INTERVALS.marketImplications,
-        () => hasPremiumAccess() && this.isPanelNearViewport('market-implications'),
-      );
     }
 
     // Panel-level refreshes (moved from panel constructors into scheduler for hidden-tab awareness + jitter)
@@ -2198,21 +2122,9 @@ export class App {
       this.refreshScheduler.scheduleRefresh('temporalBaseline', () => this.dataLoader.refreshTemporalBaseline(), REFRESH_INTERVALS.temporalBaseline, () => this.shouldRefreshIntelligence());
     }
 
-    // WTO trade policy data — annual data, poll every 10 min to avoid hammering upstream.
-    // PRO-gated: the isNearViewport check is a visibility gate, not an entitlement gate,
-    // so without hasPremiumAccess() here we'd still hit the 6 WTO RPCs every poll for
-    // free users once the panel scrolled into view.
     if (SITE_VARIANT === 'full' || SITE_VARIANT === 'finance' || SITE_VARIANT === 'commodity' || SITE_VARIANT === 'energy') {
-      this.refreshScheduler.scheduleRefresh('tradePolicy', () => this.dataLoader.loadTradePolicy(), REFRESH_INTERVALS.tradePolicy, () => hasPremiumAccess() && this.isPanelNearViewport('trade-policy'));
       this.refreshScheduler.scheduleRefresh('supplyChain', () => this.dataLoader.loadSupplyChain(), REFRESH_INTERVALS.supplyChain, () => this.isPanelNearViewport('supply-chain'));
     }
-
-    this.refreshScheduler.scheduleRefresh(
-      'cross-source-signals',
-      () => this.dataLoader.loadCrossSourceSignals(),
-      REFRESH_INTERVALS.crossSourceSignals,
-      () => this.isPanelNearViewport('cross-source-signals'),
-    );
 
     // Telegram Intel (near real-time, 60s refresh)
     this.refreshScheduler.scheduleRefresh(

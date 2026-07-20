@@ -11,6 +11,7 @@ import { isMilitaryCallsign, isMilitaryHex, detectAircraftType, UPSTREAM_TIMEOUT
 import { cachedFetchJson, getRawJson } from '../../../_shared/redis';
 import { markNoCacheResponse } from '../../../_shared/response-headers';
 import { getRelayBaseUrl, getRelayHeaders } from '../../../_shared/relay';
+import { getOpenSkyAccessToken } from '../../../_shared/opensky-auth';
 
 const REDIS_CACHE_KEY = 'military:flights:v1';
 const REDIS_CACHE_TTL = 600; // 10 min — reduce upstream API pressure
@@ -209,7 +210,12 @@ export async function listMilitaryFlights(
       async () => {
         const isSidecar = (process.env.LOCAL_API_MODE || '').includes('sidecar');
         const relayBase = isSidecar ? null : getRelayBaseUrl();
-        const baseUrl = isSidecar ? 'https://opensky-network.org/api/states/all' : relayBase ? relayBase + '/opensky' : null;
+        // Direct-to-OpenSky path (sidecar, or no relay configured — e.g. local
+        // `npm run dev` without the Railway relay running): authenticate with
+        // OPENSKY_CLIENT_ID/OPENSKY_CLIENT_SECRET when present so the request
+        // isn't stuck on the much stricter anonymous rate limit.
+        const useDirectOpenSky = isSidecar || !relayBase;
+        const baseUrl = useDirectOpenSky ? 'https://opensky-network.org/api/states/all' : relayBase + '/opensky';
 
         if (!baseUrl) return null;
 
@@ -226,8 +232,13 @@ export async function listMilitaryFlights(
         params.set('lomax', String(fetchBB.lomax));
 
         const url = `${baseUrl!}${params.toString() ? '?' + params.toString() : ''}`;
+        const headers = getRelayHeaders();
+        if (useDirectOpenSky) {
+          const token = await getOpenSkyAccessToken();
+          if (token) headers.Authorization = `Bearer ${token}`;
+        }
         const resp = await fetch(url, {
-          headers: getRelayHeaders(),
+          headers,
           signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         });
 

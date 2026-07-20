@@ -1,8 +1,8 @@
 import { Panel } from './Panel';
 import { escapeHtml, unsafeRawHtml } from '@/utils/sanitize';
-import { fetchCachedTheaterPosture, type CachedTheaterPosture } from '@/services/cached-theater-posture';
+import { fetchMilitaryFlights } from '@/services/military-flights';
 import { getMilitaryVesselsModule, isVesselRuntimeStoppedError } from '@/services/military-vessels-lazy';
-import { recalcPostureWithVessels, type TheaterPostureSummary } from '@/services/military-surge';
+import { getTheaterPostureSummaries, recalcPostureWithVessels, type TheaterPostureSummary } from '@/services/military-surge';
 import { isDesktopRuntime } from '@/services/runtime';
 import { t } from '../services/i18n';
 import type { NewsItem, DeductContextDetail } from '@/types';
@@ -46,7 +46,6 @@ export class StrategicPosturePanel extends Panel {
 
   private async reaugmentVessels(): Promise<void> {
     if (!this.isPanelVisible() || this.postures.length === 0) return;
-    console.log('[StrategicPosturePanel] Re-augmenting with vessels...');
     await this.augmentWithVessels();
     if (!this.element?.isConnected) return;
     this.render();
@@ -120,26 +119,25 @@ export class StrategicPosturePanel extends Panel {
     });
   }
 
+  /**
+   * Fetches military flights directly (same OpenSky-backed endpoint the map's
+   * military layer uses) and computes theater posture client-side via
+   * getTheaterPostureSummaries. Self-contained — does not depend on the
+   * Railway-only Redis-cached /api/military/v1/get-theater-posture route,
+   * so this panel works in any environment where military flight data works
+   * (including local dev with OPENSKY_CLIENT_ID/OPENSKY_CLIENT_SECRET set).
+   */
   private async fetchAndRender(): Promise<void> {
     if (!this.isPanelVisible()) return;
 
     try {
-      // Fetch aircraft data from server
       this.showLoadingStage('aircraft');
-      const data = await fetchCachedTheaterPosture(this.signal);
+      const { flights } = await fetchMilitaryFlights();
       if (!this.element?.isConnected) return;
-      if (!data || !data.postures?.length) {
-        this.showNoData();
-        return;
-      }
 
-      // Deep clone to avoid mutating cached data
-      this.postures = data.postures.map((p) => ({
-        ...p,
-        byOperator: { ...p.byOperator },
-      }));
-      this.lastTimestamp = data.timestamp;
-      this.isStale = data.stale || false;
+      this.postures = getTheaterPostureSummaries(flights);
+      this.lastTimestamp = new Date().toISOString();
+      this.isStale = false;
 
       // Try to augment with vessel data (client-side)
       this.showLoadingStage('vessels');
@@ -149,13 +147,6 @@ export class StrategicPosturePanel extends Panel {
       this.showLoadingStage('analysis');
       this.updateBadges();
       this.render();
-
-      // If we rendered stale localStorage data, re-fetch fresh after a short delay
-      if (this.isStale) {
-        setTimeout(() => {
-          void this.fetchAndRender();
-        }, 3000);
-      }
     } catch (error) {
       if (this.isAbortError(error)) return;
       console.error('[StrategicPosturePanel] Fetch error:', error);
@@ -167,7 +158,6 @@ export class StrategicPosturePanel extends Panel {
     try {
       const { fetchMilitaryVessels } = await getMilitaryVesselsModule();
       const { vessels } = await fetchMilitaryVessels();
-      console.log(`[StrategicPosturePanel] Got ${vessels.length} total military vessels`);
       if (vessels.length === 0) {
         // AIS stream hasn't accumulated data yet — restore from cache
         this.restoreVesselCounts();
@@ -199,10 +189,6 @@ export class StrategicPosturePanel extends Panel {
         ).length;
         posture.totalVessels = theaterVessels.length;
 
-        if (theaterVessels.length > 0) {
-          console.log(`[StrategicPosturePanel] ${posture.shortName}: ${theaterVessels.length} vessels`, theaterVessels.map(v => v.vesselType));
-        }
-
         // Add vessel operators to byOperator
         for (const v of theaterVessels) {
           const op = v.operator || 'unknown';
@@ -215,7 +201,6 @@ export class StrategicPosturePanel extends Panel {
 
       // Recalculate posture levels now that vessels are included
       recalcPostureWithVessels(this.postures);
-      console.log('[StrategicPosturePanel] Augmented with', vessels.length, 'vessels, posture levels recalculated');
     } catch (error) {
       // Deliberate teardown of the lazy vessel runtime — leave the cached
       // posture as-is rather than logging a misleading fetch failure.
@@ -266,22 +251,21 @@ export class StrategicPosturePanel extends Panel {
           p.totalVessels = cached.totalVessels;
         }
       }
-      console.log('[StrategicPosturePanel] Restored cached vessel counts');
     } catch { /* parse error */ }
   }
 
-  public updatePostures(data: CachedTheaterPosture): void {
-    if (!data || !data.postures?.length) {
-      this.showNoData();
-      return;
-    }
-    // Deep clone to avoid mutating cached data
-    this.postures = data.postures.map((p) => ({
+  /**
+   * Pushes freshly computed theater postures (from data-loader's loadMilitary
+   * cycle, which already has the flight list in hand) into the panel without
+   * a redundant self-fetch.
+   */
+  public updatePostures(postures: TheaterPostureSummary[]): void {
+    this.postures = postures.map((p) => ({
       ...p,
       byOperator: { ...p.byOperator },
     }));
-    this.lastTimestamp = data.timestamp;
-    this.isStale = data.stale || false;
+    this.lastTimestamp = new Date().toISOString();
+    this.isStale = false;
     this.augmentWithVessels().then(() => {
       if (!this.element?.isConnected) return;
       this.updateBadges();
@@ -303,33 +287,6 @@ export class StrategicPosturePanel extends Panel {
 
   public async refresh(): Promise<void> {
     return this.fetchAndRender();
-  }
-
-  private showNoData(): void {
-    this.stopLoadingTimer();
-    this.setSafeContent(unsafeRawHtml(`
-      <div class="posture-panel">
-        <div class="posture-no-data">
-          <div class="posture-no-data-icon pulse">📡</div>
-          <div class="posture-no-data-title">${t('components.strategicPosture.acquiringData')}</div>
-          <div class="posture-no-data-desc">
-            ${t('components.strategicPosture.acquiringDesc')}
-          </div>
-          <div class="posture-data-sources">
-            <div class="posture-source">
-              <span class="posture-source-icon connecting">✈️</span>
-              <span>${t('components.strategicPosture.openSkyAdsb')}</span>
-            </div>
-            <div class="posture-source">
-              <span class="posture-source-icon waiting">🚢</span>
-              <span>${t('components.strategicPosture.aisVesselStream')}</span>
-            </div>
-          </div>
-          <button class="posture-retry-btn" data-panel-retry>↻ ${t('components.strategicPosture.retryNow')}</button>
-        </div>
-      </div>
-    `, 'legacy Panel.setContent() migration'));
-    this.setRetryCallback(() => this.refresh());
   }
 
   private showFetchError(): void {
@@ -518,23 +475,8 @@ export class StrategicPosturePanel extends Panel {
 
         const lat = parseFloat((el as HTMLElement).dataset.lat || '0');
         const lon = parseFloat((el as HTMLElement).dataset.lon || '0');
-        console.log('[StrategicPosturePanel] Theater clicked:', {
-          lat,
-          lon,
-          dataLat: (el as HTMLElement).dataset.lat,
-          dataLon: (el as HTMLElement).dataset.lon,
-          element: (el as HTMLElement).textContent?.slice(0, 30),
-          hasHandler: !!this.onLocationClick,
-        });
         if (this.onLocationClick && !Number.isNaN(lat) && !Number.isNaN(lon)) {
-          console.log('[StrategicPosturePanel] Calling onLocationClick with:', lat, lon);
           this.onLocationClick(lat, lon);
-        } else {
-          console.warn('[StrategicPosturePanel] No handler or invalid coords!', {
-            hasHandler: !!this.onLocationClick,
-            lat,
-            lon,
-          });
         }
       });
     });
@@ -566,10 +508,7 @@ export class StrategicPosturePanel extends Panel {
   }
 
   public setLocationClickHandler(handler: (lat: number, lon: number) => void): void {
-    console.log('[StrategicPosturePanel] setLocationClickHandler called, handler:', typeof handler);
     this.onLocationClick = handler;
-    // Verify it's stored
-    console.log('[StrategicPosturePanel] Handler stored, onLocationClick now:', typeof this.onLocationClick);
   }
 
   public getPostures(): TheaterPostureSummary[] {

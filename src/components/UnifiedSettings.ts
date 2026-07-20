@@ -20,13 +20,10 @@ import type { MapProvider } from '@/config/basemap';
 import { escapeHtml } from '@/utils/sanitize';
 import type { PanelConfig } from '@/types';
 import { renderPreferences } from '@/services/preferences-content';
-import { renderNotificationsSettings, type NotificationsSettingsResult } from '@/services/notifications-settings';
 import { getAuthState } from '@/services/auth-state';
 import { track } from '@/services/analytics';
 import { isEntitled, hasFeature, onEntitlementChange, getEntitlementState } from '@/services/entitlements';
-import { hasPremiumAccess } from '@/services/panel-gating';
-import { getSubscription, openBillingPortal, prereserveBillingPortalTab } from '@/services/billing';
-import { createApiKey, listApiKeys, revokeApiKey, type ApiKeyInfo } from '@/services/api-keys';
+import { openBillingPortal, prereserveBillingPortalTab } from '@/services/billing';
 import { listMcpClients, revokeMcpClient, fetchMcpQuota, type McpClientInfo, type McpQuota } from '@/services/mcp-clients';
 import {
   acknowledgePlanLimitNotice,
@@ -71,16 +68,10 @@ export class UnifiedSettings {
   private panelFilter = '';
   private escapeHandler: (e: KeyboardEvent) => void;
   private prefsCleanup: (() => void) | null = null;
-  private notifCleanup: (() => void) | null = null;
-  private pendingNotifs: NotificationsSettingsResult | null = null;
   private draftPanelSettings: Record<string, PanelConfig> = {};
   private panelsJustSaved = false;
   private savedTimeout: ReturnType<typeof setTimeout> | null = null;
   private confirmingClose = false;
-  private apiKeys: ApiKeyInfo[] = [];
-  private apiKeysLoading = false;
-  private apiKeysError = '';
-  private newlyCreatedKey: string | null = null;
   private planLimitNotices: ApiPlanLimitNotice[] = [];
   private planLimitNoticesLoading = false;
   // ---- Connected MCP clients tab (plan 2026-05-10-001 U9) ----
@@ -255,28 +246,6 @@ export class UnifiedSettings {
         return;
       }
 
-      if (target.closest('.api-keys-create-btn')) {
-        void this.handleCreateApiKey();
-        return;
-      }
-
-      const revokeBtn = target.closest<HTMLElement>('.api-keys-revoke-btn');
-      if (revokeBtn?.dataset.keyId) {
-        void this.handleRevokeApiKey(revokeBtn.dataset.keyId);
-        return;
-      }
-
-      if (target.closest('.api-keys-copy-btn')) {
-        const key = this.newlyCreatedKey;
-        if (key) {
-          void navigator.clipboard.writeText(key).then(() => {
-            const btn = this.overlay.querySelector<HTMLElement>('.api-keys-copy-btn');
-            if (btn) { btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = 'Copy'; }, 1500); }
-          });
-        }
-        return;
-      }
-
       const mcpRevokeBtn = target.closest<HTMLElement>('.mcp-clients-revoke-btn');
       if (mcpRevokeBtn?.dataset.tokenId) {
         void this.handleRevokeMcpClient(mcpRevokeBtn.dataset.tokenId);
@@ -340,15 +309,6 @@ export class UnifiedSettings {
     this.unsubscribeEntitlement?.();
     this.unsubscribeEntitlement = onEntitlementChange(() => {
       this.entitlementReady = true;
-      const panel = this.overlay.querySelector<HTMLElement>('[data-panel-id="api-keys"]');
-      if (panel) {
-        setTrustedHtml(panel, trustedHtml(this.renderApiKeysContent(), "legacy direct innerHTML migration"));
-        // Re-attach CTA and input handlers for the refreshed content
-        this.attachApiKeysHandlers();
-        if (this.activeTab === 'api-keys' && getAuthState().user && hasFeature('apiAccess')) {
-          void this.loadApiKeys();
-        }
-      }
       this.replaceUpgradeSection();
     });
     // Bounded fallback: the entitlement listener can legitimately never
@@ -403,9 +363,6 @@ export class UnifiedSettings {
     this.overlay.classList.remove('active');
     this.prefsCleanup?.();
     this.prefsCleanup = null;
-    this.notifCleanup?.();
-    this.notifCleanup = null;
-    this.pendingNotifs = null;
     this.unsubscribeEntitlement?.();
     this.unsubscribeEntitlement = null;
     if (this.entitlementReadyTimer) {
@@ -431,9 +388,6 @@ export class UnifiedSettings {
     if (this.savedTimeout) clearTimeout(this.savedTimeout);
     this.prefsCleanup?.();
     this.prefsCleanup = null;
-    this.notifCleanup?.();
-    this.notifCleanup = null;
-    this.pendingNotifs = null;
     this.unsubscribeEntitlement?.();
     this.unsubscribeEntitlement = null;
     // Mirror close() — without this, a destroy() during the 12s fallback
@@ -453,9 +407,6 @@ export class UnifiedSettings {
   private render(): void {
     this.prefsCleanup?.();
     this.prefsCleanup = null;
-    this.notifCleanup?.();
-    this.notifCleanup = null;
-    this.pendingNotifs = null;
 
     const tabClass = (id: TabId) => `unified-settings-tab${this.activeTab === id ? ' active' : ''}`;
     const isSignedIn = !this.config.isDesktopApp && (getAuthState().user !== null);
@@ -464,11 +415,6 @@ export class UnifiedSettings {
       onMapProviderChange: this.config.onMapProviderChange,
       isSignedIn,
     });
-    const showNotificationsTab = !this.config.isDesktopApp;
-    const notifs = showNotificationsTab
-      ? renderNotificationsSettings({ isSignedIn })
-      : null;
-
     setTrustedHtml(this.overlay, trustedHtml(`
       <div class="modal unified-settings-modal">
         <div class="modal-header">
@@ -479,8 +425,6 @@ export class UnifiedSettings {
           <button class="${tabClass('settings')}" data-tab="settings" role="tab" aria-selected="${this.activeTab === 'settings'}" id="us-tab-settings" aria-controls="us-tab-panel-settings">${t('header.tabSettings')}</button>
           <button class="${tabClass('panels')}" data-tab="panels" role="tab" aria-selected="${this.activeTab === 'panels'}" id="us-tab-panels" aria-controls="us-tab-panel-panels">${t('header.tabPanels')}</button>
           <button class="${tabClass('sources')}" data-tab="sources" role="tab" aria-selected="${this.activeTab === 'sources'}" id="us-tab-sources" aria-controls="us-tab-panel-sources">${t('header.tabSources')}</button>
-          ${showNotificationsTab ? `<button class="${tabClass('notifications')}" data-tab="notifications" role="tab" aria-selected="${this.activeTab === 'notifications'}" id="us-tab-notifications" aria-controls="us-tab-panel-notifications">${t('header.tabNotifications')}</button>` : ''}
-          <button class="${tabClass('api-keys')}" data-tab="api-keys" role="tab" aria-selected="${this.activeTab === 'api-keys'}" id="us-tab-api-keys" aria-controls="us-tab-panel-api-keys">API Keys <span class="panel-pro-badge">PRO</span></button>
           ${hasFeature('mcpAccess') ? `<button class="${tabClass('mcp-clients')}" data-tab="mcp-clients" role="tab" aria-selected="${this.activeTab === 'mcp-clients'}" id="us-tab-mcp-clients" aria-controls="us-tab-panel-mcp-clients">MCP Clients <span class="panel-pro-badge">PRO</span></button>` : ''}
         </div>
         <div class="unified-settings-tab-panel${this.activeTab === 'settings' ? ' active' : ''}" data-panel-id="settings" id="us-tab-panel-settings" role="tabpanel" aria-labelledby="us-tab-settings">
@@ -515,14 +459,6 @@ export class UnifiedSettings {
             <button class="sources-select-none">${t('common.selectNone')}</button>
           </div>
         </div>
-        ${notifs ? `
-        <div class="unified-settings-tab-panel${this.activeTab === 'notifications' ? ' active' : ''}" data-panel-id="notifications" id="us-tab-panel-notifications" role="tabpanel" aria-labelledby="us-tab-notifications">
-          ${notifs.html}
-        </div>
-        ` : ''}
-        <div class="unified-settings-tab-panel${this.activeTab === 'api-keys' ? ' active' : ''}" data-panel-id="api-keys" id="us-tab-panel-api-keys" role="tabpanel" aria-labelledby="us-tab-api-keys">
-          ${this.renderApiKeysContent()}
-        </div>
         ${hasFeature('mcpAccess') ? `
         <div class="unified-settings-tab-panel${this.activeTab === 'mcp-clients' ? ' active' : ''}" data-panel-id="mcp-clients" id="us-tab-panel-mcp-clients" role="tabpanel" aria-labelledby="us-tab-mcp-clients">
           ${this.renderMcpClientsContent()}
@@ -535,12 +471,6 @@ export class UnifiedSettings {
     if (settingsPanel) {
       this.prefsCleanup = prefs.attach(settingsPanel as HTMLElement);
     }
-
-    // Defer notifications attach until the tab is first activated —
-    // otherwise Pro users pay a getChannelsData() fetch on every modal
-    // open even if they never visit this tab.
-    this.pendingNotifs = notifs;
-    if (this.activeTab === 'notifications') this.attachNotificationsTab();
 
     const closeBtn = this.overlay.querySelector<HTMLButtonElement>('.unified-settings-close');
     if (closeBtn) {
@@ -556,12 +486,8 @@ export class UnifiedSettings {
     this.renderSourcesGrid();
     this.updateSourcesCounter();
 
-    this.attachApiKeysHandlers();
-    if (this.activeTab === 'api-keys' || this.activeTab === 'mcp-clients') {
+    if (this.activeTab === 'mcp-clients') {
       void this.loadPlanLimitNotices();
-    }
-    if (this.activeTab === 'api-keys' && getAuthState().user && hasFeature('apiAccess')) {
-      void this.loadApiKeys();
     }
     if (this.activeTab === 'mcp-clients' && getAuthState().user && hasFeature('mcpAccess')) {
       void this.loadMcpClients();
@@ -582,11 +508,6 @@ export class UnifiedSettings {
       el.classList.toggle('active', (el as HTMLElement).dataset.panelId === tab);
     });
 
-    if (tab === 'api-keys' && getAuthState().user && hasFeature('apiAccess')) {
-      void this.loadPlanLimitNotices();
-      void this.loadApiKeys();
-    }
-
     if (tab === 'mcp-clients' && getAuthState().user && hasFeature('mcpAccess')) {
       void this.loadPlanLimitNotices();
       void this.loadMcpClients();
@@ -596,111 +517,11 @@ export class UnifiedSettings {
       // for a hidden tab.
       this.stopMcpQuotaPolling();
     }
-
-    if (tab === 'notifications') {
-      this.attachNotificationsTab();
-    }
-  }
-
-  private attachNotificationsTab(): void {
-    if (this.notifCleanup || !this.pendingNotifs) return;
-    const notifPanel = this.overlay.querySelector('#us-tab-panel-notifications');
-    if (notifPanel) {
-      this.notifCleanup = this.pendingNotifs.attach(notifPanel as HTMLElement);
-    }
   }
 
   private renderUpgradeSection(): string {
-    // Non-Dodo premium (API key / tester key / Clerk pro role without a
-    // Convex subscription): neither "Upgrade" nor "Manage Billing" is
-    // actionable. Checked FIRST so these users don't get stuck on the
-    // loading placeholder below — their Convex entitlement snapshot may
-    // never arrive at all.
-    if (!isEntitled() && hasPremiumAccess()) {
-      return '<div class="upgrade-pro-section upgrade-pro-hidden" hidden></div>';
-    }
-    // Signed-in user whose Convex entitlement snapshot has not arrived yet
-    // AND whose bounded-wait window has not expired. Rendering "Upgrade to
-    // Pro" in this window is how paying users click through to
-    // /api/create-checkout and hit 409 duplicate_subscription — same race
-    // as the 2026-04-17/18 panel-overlay incident fixed in panel-gating.ts,
-    // different surface. The entitlementReady flag is flipped either by
-    // the onEntitlementChange listener (healthy path) or by a 12s fallback
-    // timer in open() (Convex-disabled / auth-timeout / init-fail paths
-    // where currentState would otherwise stay null forever and strand a
-    // signed-in free user on an empty placeholder).
-    if (!this.entitlementReady && getAuthState().user && getEntitlementState() === null) {
-      // `hidden` so the browser's default `[hidden] { display: none }`
-      // suppresses the empty card — without it, the base `.upgrade-pro-
-      // section` styles (margin + padding + border + surface background
-      // in main.css:22833) paint a visibly empty bordered box during the
-      // Convex cold-load window, which is exactly the state we're trying
-      // to clean up. Element stays queryable for the replaceWith swap in
-      // open().
-      return '<div class="upgrade-pro-section upgrade-pro-loading" hidden aria-hidden="true"></div>';
-    }
-    if (isEntitled()) {
-      const sub = getSubscription();
-      const planName = sub?.displayName ?? 'Pro';
-      const statusColor = sub?.status === 'active' ? '#22c55e' : sub?.status === 'on_hold' ? '#eab308' : '#ef4444';
-      const statusBorderColor = sub?.status === 'active' ? '#22c55e33' : sub?.status === 'on_hold' ? '#eab30833' : '#ef444433';
-      const statusBgColor = sub?.status === 'active' ? '#22c55e0a' : sub?.status === 'on_hold' ? '#eab3080a' : '#ef44440a';
-
-      let statusLine = '';
-      if (sub?.currentPeriodEnd) {
-        const dateStr = new Date(sub.currentPeriodEnd).toLocaleDateString();
-        if (sub.status === 'active') {
-          statusLine = `Renews: ${dateStr}`;
-        } else if (sub.status === 'on_hold') {
-          statusLine = 'On hold -- please update payment method';
-        } else if (sub.status === 'cancelled') {
-          statusLine = `Cancelled -- access until ${dateStr}`;
-        } else if (sub.status === 'expired') {
-          statusLine = 'Expired';
-        }
-      }
-
-      return `
-        <div class="upgrade-pro-section upgrade-pro-active" style="margin-top:16px;padding:14px 16px;border:1px solid ${statusBorderColor};border-radius:6px;background:${statusBgColor};">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:${statusLine ? '8' : '0'}px;">
-            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${statusColor};flex-shrink:0;"></span>
-            <span style="color:${statusColor};font-weight:600;font-size:13px;">${escapeHtml(planName)}</span>
-          </div>
-          ${statusLine ? `<div class="upgrade-pro-status-line">${escapeHtml(statusLine)}</div>` : ''}
-          ${sub?.planKey === 'api_starter' ? `<button class="upgrade-to-business-btn" style="margin-right:8px;">Upgrade to Business</button>` : ''}
-          <button class="manage-billing-btn">Manage Billing</button>
-        </div>
-      `;
-    }
-
-    // Fallback branch: 12s timer fired but Convex never delivered a
-    // snapshot. entitlementReady===true does NOT prove the user is free —
-    // it just means we've given up waiting. A paying user whose auth/query
-    // is simply very slow (beyond the 10s waitForConvexAuth timeout) would
-    // otherwise race into in-modal startCheckout here and reproduce the
-    // 409 duplicate_subscription cascade this PR exists to eliminate.
-    // Render the card with a plain anchor to /pro instead: /pro has its
-    // own entitlement gating on fresh page load, and navigating away is a
-    // no-op for backend subscription state. The `upgrade-pro-cta-link`
-    // class does NOT match the `.upgrade-pro-cta` delegated click handler
-    // (line ~95), so the browser handles the navigation natively.
-    if (getAuthState().user && getEntitlementState() === null) {
-      return `
-        <div class="upgrade-pro-section upgrade-pro-fallback">
-          <div class="upgrade-pro-title">Upgrade to Pro</div>
-          <div class="upgrade-pro-desc">Unlock all panels, AI analysis, and priority data refresh.</div>
-          <a class="upgrade-pro-cta-link" href="/pro" target="_blank" rel="noopener">View plans →</a>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="upgrade-pro-section">
-        <div class="upgrade-pro-title">Upgrade to Pro</div>
-        <div class="upgrade-pro-desc">Unlock all panels, AI analysis, and priority data refresh.</div>
-        <button class="upgrade-pro-cta">Upgrade to Pro</button>
-      </div>
-    `;
+    // Local self-hosted build: Pro upsell section disabled.
+    return '';
   }
 
   private handleUpgradeClick(): void {
@@ -750,7 +571,10 @@ export class UnifiedSettings {
     const panelSettings = this.draftPanelSettings;
     let entries = Object.entries(panelSettings)
       .filter(([key]) => key !== 'runtime-config' || this.config.isDesktopApp)
-      .filter(([key]) => !key.startsWith('cw-'));
+      .filter(([key]) => !key.startsWith('cw-'))
+      // Local self-hosted build: never list Pro-gated panels — there's no
+      // upgrade path here, so a locked tile would be a dead end.
+      .filter(([key]) => (ALL_PANELS[key] ? getEffectivePanelConfig(key, SITE_VARIANT) : panelSettings[key])?.premium !== 'locked');
 
     if (this.activePanelCategory !== 'all') {
       const catDef = PANEL_CATEGORY_MAP[this.activePanelCategory];
@@ -1120,215 +944,6 @@ export class UnifiedSettings {
     if (notice.ctaKind === 'contact_support') {
       window.location.href = `mailto:support@worldmonitor.app?subject=${encodeURIComponent('WorldMonitor API plan limit upgrade')}`;
     }
-  }
-
-  // ---------------------------------------------------------------------------
-  // API Keys tab
-  // ---------------------------------------------------------------------------
-
-  private attachApiKeysHandlers(): void {
-    // Enter to submit (only exists when entitled user sees full UI)
-    const apiKeyInput = this.overlay.querySelector<HTMLInputElement>('.api-keys-name-input');
-    if (apiKeyInput) {
-      apiKeyInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') void this.handleCreateApiKey();
-      });
-    }
-
-    // Gate CTA click (sign-in for anonymous, checkout for free)
-    const gateBtn = this.overlay.querySelector<HTMLElement>('.api-keys-gate-btn');
-    if (gateBtn) {
-      gateBtn.addEventListener('click', () => {
-        if (!getAuthState().user) {
-          this.close();
-          import('@/services/clerk').then(m => m.openSignIn()).catch(() => {});
-        } else {
-          this.close();
-          import('@/services/checkout').then(m => import('@/config/products').then(p => m.startCheckout(p.DODO_PRODUCTS.API_STARTER_MONTHLY))).catch(() => {
-            window.open('https://worldmonitor.app/pro', '_blank', 'noopener,noreferrer');
-          });
-        }
-      });
-    }
-  }
-
-  private renderApiKeysContent(): string {
-    const authState = getAuthState();
-
-    if (!authState.user) {
-      const lockIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>`;
-      return `
-        <div class="panel-locked-state">
-          <div class="panel-locked-icon">${lockIcon}</div>
-          <div class="panel-locked-desc">Sign in to unlock API Keys</div>
-          <button class="panel-locked-cta api-keys-gate-btn">Sign In</button>
-        </div>`;
-    }
-
-    if (!hasFeature('apiAccess')) {
-      const upgradeIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="16 12 12 8 8 12"/><line x1="12" y1="16" x2="12" y2="8"/></svg>`;
-      return `
-        <div class="panel-locked-state">
-          <div class="panel-locked-icon">${upgradeIcon}</div>
-          <div class="panel-locked-desc">Create and manage API keys to access WorldMonitor data programmatically.</div>
-          <button class="panel-locked-cta api-keys-gate-btn">Upgrade to API Starter</button>
-        </div>`;
-    }
-
-    return `
-      <div class="api-keys-section">
-        <div data-plan-limit-notices>${this.renderPlanLimitNotices()}</div>
-        <div class="api-keys-header">
-          <p class="api-keys-desc">Create API keys to access WorldMonitor data programmatically. Keys are shown once on creation — store them securely.</p>
-        </div>
-        <div class="api-keys-create-form">
-          <input type="text" class="api-keys-name-input" placeholder="Key name (e.g. my-app)" maxlength="64" />
-          <button class="btn btn-primary api-keys-create-btn">Create Key</button>
-        </div>
-        <div class="api-keys-created-banner" id="usApiKeysBanner" style="display:none;"></div>
-        <div class="api-keys-error" id="usApiKeysError" style="display:none;"></div>
-        <div class="api-keys-list" id="usApiKeysList">
-          <div class="api-keys-loading">Loading...</div>
-        </div>
-      </div>`;
-  }
-
-  private async loadApiKeys(): Promise<void> {
-    this.apiKeysLoading = true;
-    this.apiKeysError = '';
-    this.renderApiKeysList();
-
-    try {
-      this.apiKeys = await listApiKeys();
-    } catch (err) {
-      this.apiKeysError = err instanceof Error ? err.message : 'Failed to load keys';
-    } finally {
-      this.apiKeysLoading = false;
-      this.renderApiKeysList();
-    }
-  }
-
-  private async handleCreateApiKey(): Promise<void> {
-    const input = this.overlay.querySelector<HTMLInputElement>('.api-keys-name-input');
-    const btn = this.overlay.querySelector<HTMLButtonElement>('.api-keys-create-btn');
-    const name = input?.value.trim();
-    if (!name || !input || !btn) return;
-
-    btn.disabled = true;
-    btn.textContent = 'Creating...';
-    this.apiKeysError = '';
-    this.newlyCreatedKey = null;
-    this.hideBanner();
-
-    try {
-      const result = await createApiKey(name);
-      this.newlyCreatedKey = result.key;
-      input.value = '';
-      this.showCreatedBanner(result.key);
-      await this.loadApiKeys();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to create key';
-      this.apiKeysError = msg.includes('KEY_LIMIT_REACHED')
-        ? 'Maximum of 5 active keys reached. Revoke an existing key first.'
-        : msg.includes('API_ACCESS_REQUIRED')
-        ? 'API keys require an API access subscription (API Starter or higher).'
-        : msg;
-      this.renderApiKeysError();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Create Key';
-    }
-  }
-
-  private async handleRevokeApiKey(keyId: string): Promise<void> {
-    const keyInfo = this.apiKeys.find(k => k.id === keyId);
-    const keyName = keyInfo?.name ?? 'this key';
-    if (!confirm(`Revoke "${keyName}"? This cannot be undone. Any applications using this key will stop working.`)) return;
-
-    try {
-      await revokeApiKey(keyId);
-      await this.loadApiKeys();
-    } catch (err) {
-      this.apiKeysError = err instanceof Error ? err.message : 'Failed to revoke key';
-      this.renderApiKeysError();
-    }
-  }
-
-  private showCreatedBanner(key: string): void {
-    const banner = this.overlay.querySelector<HTMLElement>('#usApiKeysBanner');
-    if (!banner) return;
-
-    banner.style.display = 'block';
-    setTrustedHtml(banner, trustedHtml(`
-      <div class="api-keys-banner-title">Key created — copy it now, it won't be shown again</div>
-      <div class="api-keys-banner-key">
-        <code class="api-keys-key-value">${escapeHtml(key)}</code>
-        <button class="btn btn-secondary api-keys-copy-btn">Copy</button>
-      </div>
-    `, "legacy direct innerHTML migration"));
-  }
-
-  private hideBanner(): void {
-    const banner = this.overlay.querySelector<HTMLElement>('#usApiKeysBanner');
-    if (banner) {
-      banner.style.display = 'none';
-      setTrustedHtml(banner, trustedHtml('', "legacy direct innerHTML migration"));
-    }
-  }
-
-  private renderApiKeysError(): void {
-    const el = this.overlay.querySelector<HTMLElement>('#usApiKeysError');
-    if (!el) return;
-    if (this.apiKeysError) {
-      el.style.display = 'block';
-      el.textContent = this.apiKeysError;
-    } else {
-      el.style.display = 'none';
-      el.textContent = '';
-    }
-  }
-
-  private renderApiKeysList(): void {
-    const container = this.overlay.querySelector('#usApiKeysList');
-    if (!container) return;
-
-    if (this.apiKeysLoading && this.apiKeys.length === 0) {
-      setTrustedHtml(container, trustedHtml('<div class="api-keys-loading">Loading...</div>', "legacy direct innerHTML migration"));
-      return;
-    }
-
-    this.renderApiKeysError();
-
-    const active = this.apiKeys.filter(k => !k.revokedAt);
-    const revoked = this.apiKeys.filter(k => k.revokedAt);
-
-    if (active.length === 0 && revoked.length === 0) {
-      setTrustedHtml(container, trustedHtml('<div class="api-keys-empty">No API keys yet. Create one above to get started.</div>', "legacy direct innerHTML migration"));
-      return;
-    }
-
-    const formatDate = (ts: number) => new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-
-    const renderKey = (k: ApiKeyInfo) => {
-      const isRevoked = !!k.revokedAt;
-      return `
-        <div class="api-keys-item${isRevoked ? ' revoked' : ''}">
-          <div class="api-keys-item-main">
-            <span class="api-keys-item-name">${escapeHtml(k.name)}</span>
-            <code class="api-keys-item-prefix">${escapeHtml(k.keyPrefix)}${'*'.repeat(8)}</code>
-          </div>
-          <div class="api-keys-item-meta">
-            <span>Created ${formatDate(k.createdAt)}</span>
-            ${k.lastUsedAt ? `<span>Last used ${formatDate(k.lastUsedAt)}</span>` : ''}
-            ${isRevoked ? `<span class="api-keys-item-revoked-badge">Revoked ${formatDate(k.revokedAt!)}</span>` : ''}
-          </div>
-          ${!isRevoked ? `<button class="btn btn-ghost api-keys-revoke-btn" data-key-id="${escapeHtml(k.id)}">Revoke</button>` : ''}
-        </div>
-      `;
-    };
-
-    setTrustedHtml(container, trustedHtml(active.map(renderKey).join('')
-      + (revoked.length > 0 ? `<div class="api-keys-revoked-section"><div class="api-keys-revoked-label">Revoked</div>${revoked.map(renderKey).join('')}</div>` : ''), "legacy direct innerHTML migration"));
   }
 
   // ---------------------------------------------------------------------------

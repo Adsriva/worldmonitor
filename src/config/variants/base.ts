@@ -13,8 +13,6 @@ export const REFRESH_INTERVALS = {
   feeds: 20 * 60 * 1000,
   markets: 12 * 60 * 1000,
   crypto: 12 * 60 * 1000,
-  predictions: 15 * 60 * 1000,
-  forecasts: 30 * 60 * 1000,
   ais: 15 * 60 * 1000,
   pizzint: 10 * 60 * 1000,
   natural: 60 * 60 * 1000,
@@ -45,7 +43,6 @@ export const REFRESH_INTERVALS = {
   // for healthy checks) would decay to stale between polls (#4907).
   healthFreshness: 5 * 60 * 1000,
   temporalBaseline: 10 * 60 * 1000,
-  tradePolicy: 60 * 60 * 1000,
   supplyChain: 60 * 60 * 1000,
   telegramIntel: 60 * 1000,
   gulfEconomies: 10 * 60 * 1000,
@@ -58,7 +55,6 @@ export const REFRESH_INTERVALS = {
   correlationEngine: 5 * 60 * 1000,
   defensePatents: 24 * 60 * 60 * 1000, // 24h — data is weekly, daily poll is sufficient
   wsbTickers: 10 * 60 * 1000,
-  crossSourceSignals: 15 * 60 * 1000,
   hormuzTracker: 60 * 60 * 1000, // 1h — data updates daily
   hyperliquidFlow: 5 * 60 * 1000, // 5min — matches Railway seed cadence
   energyCrisis: 6 * 60 * 60 * 1000, // 6h — policy data updates infrequently

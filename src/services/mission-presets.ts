@@ -64,7 +64,6 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
     panels: [
       'map',
       'live-news',
-      'insights',
       'strategic-posture',
       'cii',
       'strategic-risk',
@@ -108,9 +107,7 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
       'cascade',
       'strategic-risk',
       'cii',
-      'commodities',
       'energy-complex',
-      'markets',
       'consumer-prices',
     ],
     layers: [
@@ -219,7 +216,6 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
     timeRange: '7d',
     panels: [
       'map',
-      'markets',
       'heatmap',
       'market-breadth',
       'earnings-calendar',
@@ -228,7 +224,6 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
       'economic',
       'liquidity-shifts',
       'positioning-247',
-      'commodities',
       'energy-complex',
       'consumer-prices',
       'gold-intelligence',
@@ -266,7 +261,6 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
     panels: [
       'map',
       'live-news',
-      'insights',
       'ai',
       'tech',
       'startups',
@@ -280,7 +274,6 @@ export const MISSION_PRESETS: readonly MissionPreset[] = [
       'unicorns',
       'accelerators',
       'events',
-      'markets',
       'internet-disruptions',
       'service-status',
       'monitors',

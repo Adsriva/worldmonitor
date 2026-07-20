@@ -8,11 +8,8 @@ const MAX_IMPORTED = 20;
 const MAX_INSTRUCTIONS_LEN = 2000;
 
 export type AnalysisPanelId =
-  | 'insights'
   | 'country-brief'
-  | 'daily-market-brief'
-  | 'deduction'
-  | 'market-implications';
+  | 'deduction';
 
 export interface AnalysisFramework {
   id: string;

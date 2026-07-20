@@ -30,7 +30,6 @@ import { INTEL_HOTSPOTS, CONFLICT_ZONES } from '@/config/geo';
 import { tokenizeForMatch, matchKeyword } from '@/utils/keyword-match';
 import { withTimeout } from '@/utils/with-timeout';
 import {
-  fetchPredictions,
   fetchEarthquakes,
   fetchWeatherAlerts,
   fetchInternetOutages,
@@ -57,23 +56,6 @@ import {
   fetchRadiationWatch,
 } from '@/services';
 import { getMarketWatchlistEntries } from '@/services/market-watchlist';
-import { fetchStockAnalysesForTargets, getStockAnalysisTargets, type StockAnalysisResult } from '@/services/stock-analysis';
-import { fetchInsiderTransactions } from '@/services/insider-transactions';
-import {
-  fetchStockBacktestsForTargets,
-  fetchStoredStockBacktests,
-  getMissingOrStaleStoredStockBacktests,
-  hasFreshStoredStockBacktests,
-  type StockBacktestResult,
-} from '@/services/stock-backtest';
-import {
-  fetchStockAnalysisHistory,
-  getMissingOrStaleStockAnalysisSymbols,
-  hasFreshStockAnalysisHistory,
-  getLatestStockAnalysisSnapshots,
-  mergeStockAnalysisHistory,
-  type StockAnalysisHistory,
-} from '@/services/stock-analysis-history';
 import { checkBatchForBreakingAlerts, dispatchOrefBreakingAlert } from '@/services/breaking-news-alerts';
 import { displayPubDateMs, effectivePubDateMs } from '@/services/feed-date';
 import { mlWorker } from '@/services/ml-worker';
@@ -82,7 +64,6 @@ import { ingestProtests, ingestFlights, ingestVessels, ingestEarthquakes, detect
 import { updateAndCheck, consumeServerAnomalies, fetchLiveAnomalies } from '@/services/temporal-baseline';
 import { fetchAllFires, flattenFires, computeRegionStats, toMapFires } from '@/services/wildfires';
 import type { TheaterPostureSummary } from '@/services/military-surge';
-import { fetchCachedTheaterPosture } from '@/services/cached-theater-posture';
 import { ingestProtestsForCII, ingestMilitaryForCII, ingestNewsForCII, ingestOutagesForCII, ingestConflictsForCII, ingestUcdpForCII, ingestHapiForCII, ingestDisplacementForCII, ingestClimateForCII, ingestStrikesForCII, ingestOrefForCII, ingestAviationForCII, ingestAdvisoriesForCII, ingestGpsJammingForCII, ingestAisDisruptionsForCII, ingestSatelliteFiresForCII, ingestCyberThreatsForCII, ingestTemporalAnomaliesForCII, ingestEarthquakesForCII, ingestSanctionsForCII, isInLearningMode, resetHotspotActivity, type CountryScore } from '@/services/country-instability';
 import { fetchGpsInterference } from '@/services/gps-interference';
 import { fetchSatelliteTLEs, initSatRecs, propagatePositions, startPropagationLoop } from '@/services/satellites';
@@ -94,7 +75,6 @@ import { fetchUnhcrPopulation } from '@/services/displacement';
 import { fetchClimateAnomalies } from '@/services/climate';
 import { fetchSecurityAdvisories } from '@/services/security-advisories';
 import { fetchThermalEscalations } from '@/services/thermal-escalation';
-import { fetchCrossSourceSignals } from '@/services/cross-source-signals';
 import { fetchTelegramFeed } from '@/services/telegram-intel';
 import { fetchOrefAlerts, startOrefPolling, stopOrefPolling, onOrefAlertsUpdate } from '@/services/oref-alerts';
 import { getResilienceRanking } from '@/services/resilience';
@@ -112,32 +92,23 @@ import type { ListFeedDigestResponse } from '@/generated/client/worldmonitor/new
 import type { GetSectorSummaryResponse, ListMarketQuotesResponse, ListCommodityQuotesResponse } from '@/generated/client/worldmonitor/market/v1/service_client';
 import type {
   AiTokensPanel,
-  CommoditiesPanel,
   CryptoHeatmapPanel,
   CryptoPanel,
   DefiTokensPanel,
   HeatmapPanel,
-  MarketPanel,
   OtherTokensPanel,
   SectorValuation,
 } from '@/components/MarketPanel';
 import { mountCommunityWidget } from '@/components/CommunityWidget';
 
-import type { StockAnalysisPanel } from '@/components/StockAnalysisPanel';
-import type { StockBacktestPanel } from '@/components/StockBacktestPanel';
-import type { PredictionPanel } from '@/components/PredictionPanel';
 import type { MonitorPanel } from '@/components/MonitorPanel';
-import type { InsightsPanel } from '@/components/InsightsPanel';
 import type { ThreatTimelinePanel } from '@/components/ThreatTimelinePanel';
-import type { InternetDisruptionsPanel } from '@/components/InternetDisruptionsPanel';
 import type { StrategicPosturePanel } from '@/components/StrategicPosturePanel';
+import type { InternetDisruptionsPanel } from '@/components/InternetDisruptionsPanel';
 import type { EconomicPanel } from '@/components/EconomicPanel';
-import type { GlobalProcurementPanel } from '@/components/GlobalProcurementPanel';
-import type { GlobalTenderFilters } from '@/services/global-tenders';
 import type { EnergyComplexPanel } from '@/components/EnergyComplexPanel';
 import type { TechReadinessPanel } from '@/components/TechReadinessPanel';
 import type { UcdpEventsPanel } from '@/components/UcdpEventsPanel';
-import type { TradePolicyPanel } from '@/components/TradePolicyPanel';
 import type { SupplyChainPanel } from '@/components/SupplyChainPanel';
 import type { DiseaseOutbreaksPanel } from '@/components/DiseaseOutbreaksPanel';
 import type { SocialVelocityPanel } from '@/components/SocialVelocityPanel';
@@ -161,16 +132,9 @@ import { fetchPositiveGeoEvents, geocodePositiveNewsItems, type PositiveGeoEvent
 import type { HappyContentCategory } from '@/services/positive-classifier';
 import { fetchKindnessData } from '@/services/kindness-data';
 import { getPersistentCache, setPersistentCache } from '@/services/persistent-cache';
-import { getActiveFrameworkForPanel, subscribeFrameworkChange } from '@/services/analysis-framework-store';
-import type {
-  RegimeMacroContext,
-  YieldCurveContext,
-  SectorBriefContext,
-} from '@/services/daily-market-brief';
 import { fetchCachedRiskScores, getCachedScores, toCountryScore, type CachedRiskScores } from '@/services/cached-risk-scores';
 import type { ThreatLevel as ClientThreatLevel } from '@/types';
 import type { NewsItem as ProtoNewsItem, ThreatLevel as ProtoThreatLevel } from '@/generated/client/worldmonitor/news/v1/service_client';
-import { fetchMarketImplications } from '@/services/market-implications';
 import { fetchDiseaseOutbreaks } from '@/services/disease-outbreaks';
 import { fetchSocialVelocity } from '@/services/social-velocity';
 import { getTopActiveGeoHubs } from '@/services/geo-activity';
@@ -245,23 +209,13 @@ export interface DataLoaderCallbacks {
 }
 
 type HydrationTier = 1 | 2 | 3 | 4;
-type DailyMarketBriefModule = typeof import('@/services/daily-market-brief');
 type RssModule = Pick<typeof import('@/services/rss'), 'fetchCategoryFeeds' | 'getFeedFailures'>;
 type TrendingHeadlineInput = import('@/services/trending-keywords').TrendingHeadlineInput;
 type DrainTrendingSignals = typeof import('@/services/trending-keywords').drainTrendingSignals;
 
-let dailyMarketBriefModulePromise: Promise<DailyMarketBriefModule> | null = null;
 let rssModulePromise: Promise<RssModule> | null = null;
 let ingestHeadlinesPromise: Promise<(headlines: TrendingHeadlineInput[]) => void> | null = null;
 let drainTrendingSignalsPromise: Promise<DrainTrendingSignals> | null = null;
-
-function getDailyMarketBriefModule(): Promise<DailyMarketBriefModule> {
-  dailyMarketBriefModulePromise ??= import('@/services/daily-market-brief').catch((err) => {
-    dailyMarketBriefModulePromise = null;
-    throw err;
-  });
-  return dailyMarketBriefModulePromise;
-}
 
 function getRssModule(): Promise<RssModule> {
   rssModulePromise ??= import('@/services/rss').catch((err) => {
@@ -338,18 +292,10 @@ const HYDRATION_TIER_TWO = new Set([
   'radiation',
 ]);
 const HYDRATION_TIER_FOUR = new Set([
-  'stockAnalysis',
-  'stockBacktest',
-  'dailyMarketBrief',
-  'predictions',
-  'forecasts',
-  'simulation-outcome',
   'pizzint',
-  'marketImplications',
   'wsbTickers',
   'techReadiness',
   'thermalEscalation',
-  'crossSourceSignals',
 ]);
 const HYDRATION_TIERS: HydrationTier[] = [1, 2, 3, 4];
 
@@ -388,12 +334,6 @@ export class DataLoaderManager implements AppModule {
 
   private boundMarketWatchlistHandler: (() => void) | null = null;
   private satellitePropagationCleanup: (() => void) | null = null;
-  private dailyBriefGeneration = 0;
-  private _stockAnalysisGeneration = 0;
-  private globalTenderGeneration = 0;
-  private globalTenderFilters: GlobalTenderFilters = {};
-  private dailyBriefFrameworkUnsubscribe: (() => void) | null = null;
-  private marketImplicationsFrameworkUnsubscribe: (() => void) | null = null;
   private cachedSatRecs: SatRecEntry[] | null = null;
   private loadAllDataPromise: Promise<void> | null = null;
   private loadAllDataRerunRequested = false;
@@ -462,22 +402,9 @@ export class DataLoaderManager implements AppModule {
 
   init(): void {
     this.boundMarketWatchlistHandler = () => {
-      void this.loadMarkets().then(async () => {
-        if (hasPremiumAccess()) {
-          await this.loadStockAnalysis();
-          await this.loadStockBacktest();
-          await this.loadDailyMarketBrief(true);
-        }
-      });
+      void this.loadMarkets();
     };
     window.addEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
-
-    this.dailyBriefFrameworkUnsubscribe = subscribeFrameworkChange('daily-market-brief', () => {
-      void this.loadDailyMarketBrief(true);
-    });
-    this.marketImplicationsFrameworkUnsubscribe = subscribeFrameworkChange('market-implications', () => {
-      void this.loadMarketImplications();
-    });
   }
 
   destroy(): void {
@@ -489,10 +416,6 @@ export class DataLoaderManager implements AppModule {
       window.removeEventListener('wm-market-watchlist-changed', this.boundMarketWatchlistHandler as EventListener);
       this.boundMarketWatchlistHandler = null;
     }
-    this.dailyBriefFrameworkUnsubscribe?.();
-    this.dailyBriefFrameworkUnsubscribe = null;
-    this.marketImplicationsFrameworkUnsubscribe?.();
-    this.marketImplicationsFrameworkUnsubscribe = null;
   }
 
   private getAuthoritativeCachedRiskScores(): CachedRiskScores | null {
@@ -753,24 +676,8 @@ export class DataLoaderManager implements AppModule {
 
     // Happy variant only loads news data -- skip all geopolitical/financial/military data
     if (SITE_VARIANT !== 'happy') {
-      if (shouldLoadAny(['markets', 'heatmap', 'commodities', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens'])) {
+      if (shouldLoadAny(['heatmap', 'crypto', 'energy-complex', 'crypto-heatmap', 'defi-tokens', 'ai-tokens', 'other-tokens'])) {
         tasks.push({ name: 'markets', task: () => runGuarded('markets', () => this.loadMarkets()) });
-      }
-      if (hasPremiumAccess() && shouldLoad('stock-analysis')) {
-        tasks.push({ name: 'stockAnalysis', task: () => runGuarded('stockAnalysis', () => this.loadStockAnalysis()) });
-      }
-      if (hasPremiumAccess() && shouldLoad('stock-backtest')) {
-        tasks.push({ name: 'stockBacktest', task: () => runGuarded('stockBacktest', () => this.loadStockBacktest()) });
-      }
-      if (hasPremiumAccess() && shouldLoad('daily-market-brief')) {
-        tasks.push({ name: 'dailyMarketBrief', task: () => runGuarded('dailyMarketBrief', () => this.loadDailyMarketBrief()) });
-      }
-      if (shouldLoad('polymarket')) {
-        tasks.push({ name: 'predictions', task: () => runGuarded('predictions', () => this.loadPredictions()) });
-      }
-      if (shouldLoad('forecast')) {
-        tasks.push({ name: 'forecasts', task: () => runGuarded('forecasts', () => this.loadForecasts()) });
-        tasks.push({ name: 'simulation-outcome', task: () => runGuarded('simulation-outcome', () => this.loadSimulationOutcome()) });
       }
       if (SITE_VARIANT === 'full') tasks.push({ name: 'pizzint', task: () => runGuarded('pizzint', () => this.loadPizzInt()) });
       if (shouldLoad('economic')) {
@@ -779,18 +686,12 @@ export class DataLoaderManager implements AppModule {
         tasks.push({ name: 'bis', task: () => runGuarded('bis', () => this.loadBisData()) });
         tasks.push({ name: 'bls', task: () => runGuarded('bls', () => this.loadBlsData()) });
       }
-      if (hasPremiumAccess() && shouldLoad('global-procurement')) {
-        tasks.push({ name: 'global-tenders', task: () => runGuarded('global-tenders', () => this.loadGlobalTenders()) });
-      }
       if (shouldLoad('energy-complex')) {
         tasks.push({ name: 'oil', task: () => runGuarded('oil', () => this.loadOilAnalytics()) });
       }
 
-      // Trade policy + supply-chain data (FULL, FINANCE, COMMODITY, ENERGY variants use supply-chain surface)
+      // Supply-chain data (FULL, FINANCE, COMMODITY, ENERGY variants use supply-chain surface)
       if (SITE_VARIANT === 'full' || SITE_VARIANT === 'finance' || SITE_VARIANT === 'commodity' || SITE_VARIANT === 'energy') {
-        if (shouldLoad('trade-policy')) {
-          tasks.push({ name: 'tradePolicy', task: () => runGuarded('tradePolicy', () => this.loadTradePolicy()) });
-        }
         if (shouldLoad('supply-chain')) {
           tasks.push({ name: 'supplyChain', task: () => runGuarded('supplyChain', () => this.loadSupplyChain()) });
         }
@@ -910,20 +811,10 @@ export class DataLoaderManager implements AppModule {
     if (SITE_VARIANT !== 'happy' && shouldLoad('thermal-escalation')) {
       tasks.push({ name: 'thermalEscalation', task: () => runGuarded('thermalEscalation', () => this.loadThermalEscalations()) });
     }
-    if (SITE_VARIANT !== 'happy' && shouldLoad('cross-source-signals')) {
-      tasks.push({ name: 'crossSourceSignals', task: () => runGuarded('crossSourceSignals', () => this.loadCrossSourceSignals()) });
-    }
 
     await this.runHydrationTasks(tasks, forceAll);
 
     this.updateSearchIndex();
-
-    if (hasPremiumAccess()) {
-      await Promise.allSettled([
-        this.loadDailyMarketBrief(),
-        this.loadMarketImplications(),
-      ]);
-    }
 
     const bootstrapTemporal = consumeServerAnomalies();
     if (bootstrapTemporal.anomalies.length > 0 || bootstrapTemporal.trackedTypes.length > 0) {
@@ -1565,8 +1456,6 @@ export class DataLoaderManager implements AppModule {
         ? await clusterNewsHybrid(this.ctx.allNews)
         : await analysisWorker.clusterNews(this.ctx.allNews);
 
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.updateInsights(this.ctx.latestClusters);
       if (isPanelInVariantDefaults('threat-timeline')) {
         const threatTimelinePanel = this.ctx.panels['threat-timeline'] as ThreatTimelinePanel | undefined;
         void threatTimelinePanel?.refresh(this.ctx.latestClusters);
@@ -1588,10 +1477,14 @@ export class DataLoaderManager implements AppModule {
       if (geoLocated.length > 0) {
         this.ctx.map?.setNewsLocations(geoLocated);
       }
+
+      // Correlation analysis (CII ingestion, cross-signal correlation, geo-convergence,
+      // trending-keyword spikes, signal notifications) used to piggyback on
+      // loadPredictions(); now that predictions/the Predictions panel are gone, trigger
+      // it here instead so CII/signal correlation keeps running every news cycle.
+      void this.runCorrelationAnalysis();
     } catch (error) {
       console.error('[App] Clustering failed, clusters unchanged:', error);
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.updateInsights([]);
       if (isPanelInVariantDefaults('threat-timeline')) {
         const threatTimelinePanel = this.ctx.panels['threat-timeline'] as ThreatTimelinePanel | undefined;
         void threatTimelinePanel?.refresh([]);
@@ -1608,163 +1501,6 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  async loadStockAnalysis(): Promise<void> {
-    const panel = this.ctx.panels['stock-analysis'] as StockAnalysisPanel | undefined;
-    if (!panel) return;
-
-    // Bump generation so any in-flight insider fetch from a prior invocation
-    // of loadStockAnalysis no-ops instead of re-rendering stale snapshots on
-    // top of the current render.
-    const generation = ++this._stockAnalysisGeneration;
-
-    try {
-      const targets = getStockAnalysisTargets();
-      const targetSymbols = targets.map((target) => target.symbol);
-      const storedHistory = await fetchStockAnalysisHistory(targets.length);
-      const cachedSnapshots = getLatestStockAnalysisSnapshots(storedHistory, targets.length);
-      const historyIsFresh = hasFreshStockAnalysisHistory(storedHistory, targetSymbols);
-
-      if (cachedSnapshots.length > 0) {
-        panel.renderAnalyses(cachedSnapshots, storedHistory, 'cached');
-      }
-
-      if (historyIsFresh) {
-        // No live fetch coming — safe to enrich the cached render with
-        // insiders now. This is the only cached-path insider fetch; when a
-        // live fetch is about to run we defer insider enrichment until after
-        // the live render so we never re-render stale cached snapshots over
-        // fresh live data.
-        if (cachedSnapshots.length > 0) {
-          void this.loadInsiderDataForPanel(panel, targetSymbols, cachedSnapshots, storedHistory, 'cached', generation)
-            .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
-        }
-        return;
-      }
-
-      const staleSymbols = getMissingOrStaleStockAnalysisSymbols(storedHistory, targetSymbols);
-      const staleTargets = targets.filter((target) => staleSymbols.includes(target.symbol));
-      const results = await fetchStockAnalysesForTargets(staleTargets);
-      if (results.length === 0) {
-        if (cachedSnapshots.length === 0) {
-          panel.showRetrying('Stock analysis is waiting for eligible watchlist symbols.');
-          return;
-        }
-        // Live fetch returned nothing but we already rendered cachedSnapshots
-        // above. Enrich the displayed cached snapshots with insider data so
-        // the user still sees the insider section.
-        void this.loadInsiderDataForPanel(panel, targetSymbols, cachedSnapshots, storedHistory, 'cached', generation)
-          .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
-        return;
-      }
-      const nextHistory = mergeStockAnalysisHistory(storedHistory, results);
-      // Build a combined view so a partial refetch does not shrink the panel:
-      // preserve still-fresh cached snapshots for symbols we did NOT refetch,
-      // and use live results for symbols we did. Watchlist order is preserved.
-      const resultBySymbol = new Map(results.map((r) => [r.symbol, r]));
-      const combined: StockAnalysisResult[] = [];
-      for (const target of targets) {
-        const live = resultBySymbol.get(target.symbol);
-        if (live) {
-          combined.push(live);
-          continue;
-        }
-        const cached = storedHistory[target.symbol]?.[0];
-        if (cached?.available) combined.push(cached);
-      }
-      const snapshotsToRender = combined.length > 0 ? combined : results;
-      panel.renderAnalyses(snapshotsToRender, nextHistory, 'live');
-      void this.loadInsiderDataForPanel(panel, targetSymbols, snapshotsToRender, nextHistory, 'live', generation)
-        .catch((error) => console.error('[StockAnalysis] insider fetch failed:', error));
-    } catch (error) {
-      console.error('[StockAnalysis] failed:', error);
-      const cachedHistory = await fetchStockAnalysisHistory().catch(() => ({}));
-      const cachedSnapshots = getLatestStockAnalysisSnapshots(cachedHistory);
-      if (cachedSnapshots.length > 0) {
-        panel.renderAnalyses(cachedSnapshots, cachedHistory, 'cached');
-        return;
-      }
-      panel.showError('Premium stock analysis is temporarily unavailable.');
-    }
-  }
-
-  private async loadInsiderDataForPanel(
-    panel: StockAnalysisPanel,
-    symbols: string[],
-    snapshotsToReRender: StockAnalysisResult[],
-    historyForReRender: StockAnalysisHistory,
-    source: 'live' | 'cached',
-    generation: number,
-  ): Promise<void> {
-    const results = await Promise.allSettled(symbols.map(s => fetchInsiderTransactions(s)));
-    // If another loadStockAnalysis invocation has started while this fetch
-    // was in flight, drop the result entirely — both setInsiderData and the
-    // re-render would clobber the current state.
-    if (generation !== this._stockAnalysisGeneration) return;
-    for (let i = 0; i < symbols.length; i++) {
-      const r = results[i];
-      if (r && r.status === 'fulfilled') {
-        panel.setInsiderData(symbols[i]!, r.value);
-      } else {
-        panel.setInsiderData(symbols[i]!, { unavailable: true, symbol: symbols[i]!, totalBuys: 0, totalSells: 0, netValue: 0, transactions: [], fetchedAt: '' });
-      }
-    }
-    // Re-render the panel so the insider section becomes visible now that
-    // setInsiderData has populated insiderBySymbol. Guard once more in case
-    // something awaited between the setInsiderData calls above.
-    if (generation !== this._stockAnalysisGeneration) return;
-    panel.renderAnalyses(snapshotsToReRender, historyForReRender, source);
-  }
-
-  async loadStockBacktest(): Promise<void> {
-    const panel = this.ctx.panels['stock-backtest'] as StockBacktestPanel | undefined;
-    if (!panel) return;
-
-    try {
-      const targets = getStockAnalysisTargets();
-      const targetSymbols = targets.map((target) => target.symbol);
-      const stored = await fetchStoredStockBacktests(targets.length);
-      if (stored.length > 0) {
-        panel.renderBacktests(stored, 'cached');
-      }
-      if (hasFreshStoredStockBacktests(stored, targetSymbols)) {
-        return;
-      }
-
-      const staleSymbols = getMissingOrStaleStoredStockBacktests(stored, targetSymbols);
-      const staleTargets = targets.filter((target) => staleSymbols.includes(target.symbol));
-      const results = await fetchStockBacktestsForTargets(staleTargets);
-      if (results.length === 0) {
-        if (stored.length === 0) {
-          panel.showRetrying('Backtesting is waiting for eligible watchlist symbols.');
-        }
-        return;
-      }
-      // Build a combined view so a partial refetch does not shrink the panel:
-      // keep still-fresh cached backtests for symbols we did NOT refetch, swap
-      // in live results for the ones we did. Watchlist order is preserved.
-      const resultBySymbol = new Map(results.map((r) => [r.symbol, r]));
-      const storedBySymbol = new Map(stored.map((s) => [s.symbol, s]));
-      const combined: StockBacktestResult[] = [];
-      for (const target of targets) {
-        const live = resultBySymbol.get(target.symbol);
-        if (live) {
-          combined.push(live);
-          continue;
-        }
-        const cached = storedBySymbol.get(target.symbol);
-        if (cached) combined.push(cached);
-      }
-      panel.renderBacktests(combined.length > 0 ? combined : results);
-    } catch (error) {
-      console.error('[StockBacktest] failed:', error);
-      const stored = await fetchStoredStockBacktests().catch(() => []);
-      if (stored.length > 0) {
-        panel.renderBacktests(stored, 'cached');
-        return;
-      }
-      panel.showError('Premium stock backtesting is temporarily unavailable.');
-    }
-  }
 
   async loadMarkets(): Promise<void> {
     // Method-scoped so all of loadMarkets' try blocks (stocks/sectors/commodities +
@@ -1781,9 +1517,7 @@ export class DataLoaderManager implements AppModule {
       console.warn('[DataLoader] market chunk load failed', e);
       this.ctx.statusPanel?.updateApi('Finnhub', { status: 'error' });
       this.ctx.statusPanel?.updateApi('CoinGecko', { status: 'error' });
-      (this.ctx.panels['markets'] as MarketPanel | undefined)?.showRetrying(t('common.failedMarketData'));
       (this.ctx.panels['heatmap'] as HeatmapPanel | undefined)?.showRetrying(t('common.failedSectorData'));
-      (this.ctx.panels['commodities'] as CommoditiesPanel | undefined)?.showRetrying(t('common.failedCommodities'));
       (this.ctx.panels['energy-complex'] as EnergyComplexPanel | undefined)?.showRetrying(t('common.failedCommodities'));
       (this.ctx.panels['crypto'] as CryptoPanel | undefined)?.showRetrying(t('common.failedCryptoData'));
       (this.ctx.panels['crypto-heatmap'] as CryptoHeatmapPanel | undefined)?.showRetrying(t('common.failedCryptoData'));
@@ -1815,7 +1549,6 @@ export class DataLoaderManager implements AppModule {
       // Hydrate markets from bootstrap (same pattern as sectors) — instant data on page load
       const hydratedMarkets = getHydratedData('marketQuotes') as ListMarketQuotesResponse | undefined;
       let stocksResult: Awaited<ReturnType<typeof fetchMultipleStocks>>;
-      const marketsPanel = this.ctx.panels['markets'] as MarketPanel | undefined;
 
       if (customEntries.length === 0 && hydratedMarkets?.quotes?.length) {
         const symbolMetaMap = new Map(effectiveSymbols.map((s) => [s.symbol, s]));
@@ -1828,29 +1561,22 @@ export class DataLoaderManager implements AppModule {
           sparkline: q.sparkline?.length > 0 ? q.sparkline : undefined,
         }));
         this.ctx.latestMarkets = data;
-        marketsPanel?.renderMarkets(data);
         stocksResult = { data, skipped: hydratedMarkets.finnhubSkipped || undefined, rateLimited: hydratedMarkets.rateLimited || undefined };
       } else {
         stocksResult = await fetchMultipleStocks(effectiveSymbols, {
           onBatch: (partialStocks) => {
             this.ctx.latestMarkets = partialStocks;
-            marketsPanel?.renderMarkets(partialStocks);
           },
         });
         this.ctx.latestMarkets = stocksResult.data;
-        marketsPanel?.renderMarkets(stocksResult.data, stocksResult.rateLimited);
       }
 
       const finnhubConfigMsg = 'FINNHUB_API_KEY not configured — add in Settings';
 
       if (stocksResult.rateLimited && stocksResult.data.length === 0) {
-        const rlMsg = 'Market data temporarily unavailable (rate limited) — retrying shortly';
-        this.ctx.panels['commodities']?.showError(rlMsg);
+        // no-op: rate-limited state was previously surfaced on the deleted Markets panel
       } else if (stocksResult.skipped) {
         this.ctx.statusPanel?.updateApi('Finnhub', { status: 'error' });
-        if (stocksResult.data.length === 0) {
-          this.ctx.panels['markets']?.showConfigError(finnhubConfigMsg);
-        }
       } else {
         this.ctx.statusPanel?.updateApi('Finnhub', { status: 'ok' });
       }
@@ -1902,21 +1628,18 @@ export class DataLoaderManager implements AppModule {
         }
       }
 
-      const commoditiesPanel = this.ctx.panels['commodities'] as CommoditiesPanel | undefined;
       const energyPanel = this.ctx.panels['energy-complex'] as EnergyComplexPanel | undefined;
-      const mapCommodity = (c: MarketData) => ({ symbol: c.symbol, display: c.display, price: c.price, change: c.change, sparkline: c.sparkline });
       const energySymbols = new Set(['CL=F', 'BZ=F', 'NG=F']);
-      const filterCommodityTape = (data: MarketData[]) => data.filter((item) => item.symbol !== '^VIX' && !energySymbols.has(item.symbol));
       const filterEnergyTape = (data: MarketData[]) => data.filter((item) => energySymbols.has(item.symbol));
 
-      if (commoditiesPanel || energyPanel) {
-        // Hydrate commodities from bootstrap (same pattern as sectors/markets)
+      if (energyPanel) {
+        // Hydrate commodities from bootstrap (same pattern as sectors/markets) —
+        // only the energy-relevant subset (oil/gas/nat gas) feeds Energy Complex.
         const hydratedCommodities = getHydratedData('commodityQuotes') as ListCommodityQuotesResponse | undefined;
         const skipFetch = stocksResult.rateLimited && stocksResult.data.length === 0;
-        let metalsLoaded = skipFetch;
         let energyLoaded = skipFetch;
 
-        if (!(metalsLoaded && energyLoaded) && hydratedCommodities?.quotes?.length) {
+        if (!energyLoaded && hydratedCommodities?.quotes?.length) {
           // Warm the circuit-breaker cache so SWR serves stale data if the
           // first scheduled live call fails (bootstrap hydration bypasses the RPC).
           warmCommodityCache(hydratedCommodities);
@@ -1929,61 +1652,26 @@ export class DataLoaderManager implements AppModule {
             change: q.change ?? null,
             sparkline: q.sparkline?.length > 0 ? q.sparkline : undefined,
           }));
-          const commodityMapped = filterCommodityTape(data).map(mapCommodity);
           const energyMapped = filterEnergyTape(data);
-          if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
-            commoditiesPanel.renderCommodities(commodityMapped);
-            metalsLoaded = true;
-          }
           if (energyMapped.some(d => d.price !== null)) {
-            energyPanel?.updateTape(energyMapped);
+            energyPanel.updateTape(energyMapped);
             energyLoaded = true;
           }
         }
 
-        for (let attempt = 0; attempt < 1 && (!metalsLoaded || !energyLoaded); attempt++) {
+        for (let attempt = 0; attempt < 1 && !energyLoaded; attempt++) {
           const commoditiesResult = await fetchCommodityQuotes(COMMODITIES, {
             onBatch: (partial) => {
-              const commodityMapped = filterCommodityTape(partial).map(mapCommodity);
-              const energyMapped = filterEnergyTape(partial);
-              if (commoditiesPanel) commoditiesPanel.renderCommodities(commodityMapped);
-              energyPanel?.updateTape(energyMapped);
+              energyPanel.updateTape(filterEnergyTape(partial));
             },
           });
-          const commodityMapped = filterCommodityTape(commoditiesResult.data).map(mapCommodity);
           const energyMapped = filterEnergyTape(commoditiesResult.data);
-          if (commoditiesPanel && commodityMapped.some(d => d.price !== null)) {
-            commoditiesPanel.renderCommodities(commodityMapped);
-            metalsLoaded = true;
-          }
           if (energyMapped.some(d => d.price !== null)) {
-            energyPanel?.updateTape(energyMapped);
+            energyPanel.updateTape(energyMapped);
             energyLoaded = true;
           }
         }
-        if (!metalsLoaded) commoditiesPanel?.renderCommodities([]);
-        if (!energyLoaded) energyPanel?.updateTape([]);
-      }
-
-      // Load ECB FX rates for CommoditiesPanel FX tab
-      if (commoditiesPanel) {
-        try {
-          const { getEcbFxRatesData } = await import('@/services/economic');
-          const fxResp = await getEcbFxRatesData();
-          if (!fxResp.unavailable && fxResp.rates?.length) {
-            const EUR_FX_ORDER = ['USD', 'GBP', 'JPY', 'CHF', 'CAD', 'CNY', 'AUD'];
-            const orderedRates = EUR_FX_ORDER
-              .map(ccy => fxResp.rates.find(r => r.pair === `EUR${ccy}`))
-              .filter((r): r is NonNullable<typeof r> => r != null);
-            commoditiesPanel.updateFxRates(orderedRates.map(r => ({
-              currency: r.pair.slice(3), // EURUSD -> USD
-              rate: r.rate,
-              change1d: r.change1d ?? null,
-            })));
-          }
-        } catch {
-          // FX tab is optional, ignore failures
-        }
+        if (!energyLoaded) energyPanel.updateTape([]);
       }
     } catch {
       this.ctx.statusPanel?.updateApi('Finnhub', { status: 'error' });
@@ -2025,329 +1713,6 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  async loadDailyMarketBrief(force = false): Promise<void> {
-    if (!hasPremiumAccess()) return;
-    if (this.ctx.isDestroyed || this.ctx.inFlight.has('dailyMarketBrief')) return;
-
-    this.dailyBriefGeneration++;
-    const gen = this.dailyBriefGeneration;
-    this.ctx.inFlight.add('dailyMarketBrief');
-    let dailyMarketBrief: DailyMarketBriefModule | null = null;
-    try {
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      dailyMarketBrief = await getDailyMarketBriefModule();
-      // Bound the IndexedDB cache read so a hung persistent-cache layer
-      // can't keep the panel on its default Loading state forever — fall
-      // through to "build from scratch" instead.
-      const cached = await withTimeout(
-        dailyMarketBrief.getCachedDailyMarketBrief(timezone),
-        3_000,
-        'daily-brief-cache-read',
-      ).catch(() => null);
-
-      if (cached?.available) {
-        this.callPanel('daily-market-brief', 'renderBrief', cached, 'cached');
-      }
-
-      if (!force && cached && !dailyMarketBrief.shouldRefreshDailyBrief(cached, timezone)) {
-        return;
-      }
-
-      if (!cached) {
-        this.callPanel('daily-market-brief', 'showLoading', 'Building daily market brief...');
-      }
-
-      // Each context collector calls a generated RPC client without its
-      // own timeout (`getFearGreedIndex`, `getFredSeriesBatch`); the
-      // `try { ... } catch` inside each collector only handles rejections
-      // — a hung RPC sits forever and `Promise.allSettled` waits with it.
-      // That's the same hang-class this PR was opened to fix; an earlier
-      // commit missed these three call sites because they were two layers
-      // up from the `summaryProvider` await I was hunting. 8s per
-      // collector is generous for an RPC and leaves >36s of the outer
-      // 60s budget for the actual LLM call.
-      // `_collectSectorContext` is sync (reads only hydrated data) so it
-      // needs no wrapping; allSettled accepts non-promises directly.
-      const [r0, r1, r2, r3] = await Promise.allSettled([
-        withTimeout(this._collectRegimeContext(), 8_000, 'daily-brief-regime-context'),
-        withTimeout(this._collectYieldCurveContext(), 8_000, 'daily-brief-yield-context'),
-        this._collectSectorContext(),
-        withTimeout(this._collectEarningsContext(), 8_000, 'daily-brief-earnings-context'),
-      ]);
-      const regimeContext = r0.status === 'fulfilled' ? r0.value : undefined;
-      const yieldCurveContext = r1.status === 'fulfilled' ? r1.value : undefined;
-      const sectorContext = r2.status === 'fulfilled' ? r2.value : undefined;
-      const earningsContext = r3.status === 'fulfilled' ? r3.value : undefined;
-
-      // Wall-clock budget on the whole build. The inner summarizer has its
-      // own 45s cap (SUMMARIZER_TIMEOUT_MS in daily-market-brief.ts) and
-      // falls back to rules-based output, so this outer 60s budget only
-      // fires if the rules-based path itself hangs (shouldn't, but defensive
-      // — covers e.g. a getDefaultSummarizer() dynamic-import that never
-      // resolves). On timeout the existing catch below serves the cached
-      // version or shows an error, never letting the panel stay stuck.
-      const brief = await withTimeout(
-        dailyMarketBrief.buildDailyMarketBrief({
-          markets: this.ctx.latestMarkets,
-          newsByCategory: this.ctx.newsByCategory,
-          timezone,
-          regimeContext,
-          yieldCurveContext,
-          sectorContext,
-          earningsContext,
-          frameworkAppend: getActiveFrameworkForPanel('daily-market-brief')?.systemPromptAppend,
-          newsCategories: SITE_VARIANT === 'commodity'
-            ? ['commodity-news', 'gold-silver', 'mining-news', 'energy', 'critical-minerals']
-            : SITE_VARIANT === 'energy'
-              ? ['live-news', 'energy', 'supply-chain']
-              : undefined,
-        }),
-        60_000,
-        'daily-brief-total-build',
-      );
-
-      if (this.dailyBriefGeneration !== gen) return;
-
-      if (!brief.available) {
-        if (!cached?.available) {
-          this.callPanel('daily-market-brief', 'showUnavailable');
-        }
-        return;
-      }
-
-      // Render first, persist after. The previous order `await
-      // dailyMarketBrief.cacheDailyMarketBrief(brief); render(brief)` meant a hung
-      // IndexedDB / Tauri-Store write blocked the panel from ever
-      // displaying the finished brief — the build budget proved nothing
-      // by itself. Now: user sees the brief immediately; the cache write
-      // runs fire-and-forget with its own 5s budget so a hung backend
-      // becomes "no warmup for tomorrow's load" instead of "panel stuck
-      // on Building forever."
-      this.callPanel('daily-market-brief', 'renderBrief', brief, 'live');
-      void withTimeout(
-        dailyMarketBrief.cacheDailyMarketBrief(brief),
-        5_000,
-        'daily-brief-cache-write',
-      ).catch((err) => {
-        console.warn('[DailyBrief] cache write failed or timed out:', (err as Error).message);
-      });
-    } catch (error) {
-      console.warn('[DailyBrief] Failed to build daily market brief:', error);
-      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      // Same 3s cap as the upfront cache read above — covers the
-      // "build hung AND IndexedDB also degraded" double-failure mode
-      // (Greptile #3718 P2): without this guard the recovery path can
-      // itself hang, leaving the panel stuck on whatever the previous
-      // state was. .catch(() => null) absorbs both the TimeoutError and
-      // any persistent-cache read failure into the same null-result
-      // branch that the existing showError fallback already handles.
-      const cached = dailyMarketBrief
-        ? await withTimeout(
-          dailyMarketBrief.getCachedDailyMarketBrief(timezone),
-          3_000,
-          'daily-brief-cache-read-recovery',
-        ).catch(() => null)
-        : null;
-      if (cached?.available) {
-        this.callPanel('daily-market-brief', 'renderBrief', cached, 'cached');
-        return;
-      }
-      this.callPanel('daily-market-brief', 'showError', 'Failed to build daily market brief. Retrying later.');
-    } finally {
-      this.ctx.inFlight.delete('dailyMarketBrief');
-    }
-  }
-
-  private async _collectRegimeContext(): Promise<RegimeMacroContext | undefined> {
-    try {
-      const hydrated = getHydratedData('fearGreedIndex') as Record<string, unknown> | undefined;
-      if (hydrated && !hydrated.unavailable && Number(hydrated.compositeScore) > 0) {
-        const comp = hydrated.composite as Record<string, unknown> | undefined;
-        const cats = (hydrated.categories ?? {}) as Record<string, Record<string, unknown>>;
-        const hdr = (hydrated.headerMetrics ?? {}) as Record<string, Record<string, unknown> | null>;
-        return {
-          compositeScore: Number(comp?.score ?? hydrated.compositeScore ?? 0),
-          compositeLabel: String(comp?.label ?? hydrated.compositeLabel ?? ''),
-          fsiValue: Number(hdr?.fsi?.value ?? 0),
-          fsiLabel: String(hdr?.fsi?.label ?? ''),
-          vix: Number(hdr?.vix?.value ?? 0),
-          hySpread: Number(hdr?.hySpread?.value ?? 0),
-          cnnFearGreed: Number(hdr?.cnnFearGreed?.value ?? 0),
-          cnnLabel: String(hdr?.cnnFearGreed?.label ?? ''),
-          momentum: cats.momentum ? { score: Number(cats.momentum.score ?? 0) } : undefined,
-          sentiment: cats.sentiment ? { score: Number(cats.sentiment.score ?? 0) } : undefined,
-        };
-      }
-      const { MarketServiceClient } = await import('@/generated/client/worldmonitor/market/v1/service_client');
-      const { getRpcBaseUrl } = await import('@/services/rpc-client');
-      const client = new MarketServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-      const resp = await client.getFearGreedIndex({});
-      if (resp.unavailable || resp.compositeScore <= 0) return undefined;
-      return {
-        compositeScore: resp.compositeScore,
-        compositeLabel: resp.compositeLabel,
-        fsiValue: resp.fsiValue ?? 0,
-        fsiLabel: resp.fsiLabel ?? '',
-        vix: resp.vix ?? 0,
-        hySpread: resp.hySpread ?? 0,
-        cnnFearGreed: resp.cnnFearGreed ?? 0,
-        cnnLabel: resp.cnnLabel ?? '',
-        momentum: resp.momentum ? { score: resp.momentum.score } : undefined,
-        sentiment: resp.sentiment ? { score: resp.sentiment.score } : undefined,
-      };
-    } catch {
-      return undefined;
-    }
-  }
-
-  private async _collectYieldCurveContext(): Promise<YieldCurveContext | undefined> {
-    try {
-      const { EconomicServiceClient } = await import('@/generated/client/worldmonitor/economic/v1/service_client');
-      const { getRpcBaseUrl } = await import('@/services/rpc-client');
-      const client = new EconomicServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-      const resp = await client.getFredSeriesBatch({ seriesIds: ['DGS2', 'DGS10', 'DGS30'], limit: 1 });
-      const lastVal = (id: string): number => {
-        const obs = resp.results[id]?.observations;
-        if (!obs?.length) return 0;
-        return obs[obs.length - 1]?.value ?? 0;
-      };
-      const rate2y = lastVal('DGS2');
-      const rate10y = lastVal('DGS10');
-      const rate30y = lastVal('DGS30');
-      if (!rate10y) return undefined;
-      const spread2s10s = rate2y > 0 ? Math.round((rate10y - rate2y) * 100) : 0;
-      return { inverted: spread2s10s < 0, spread2s10s, rate2y, rate10y, rate30y };
-    } catch {
-      return undefined;
-    }
-  }
-
-  private _collectSectorContext(): SectorBriefContext | undefined {
-    try {
-      const hydratedSectors = getHydratedData('sectors') as GetSectorSummaryResponse | undefined;
-      const sectors = hydratedSectors?.sectors;
-      if (!sectors?.length) return undefined;
-      const sorted = [...sectors].sort((a, b) => b.change - a.change);
-      const countPositive = sorted.filter(s => s.change > 0).length;
-      const top = sorted[0];
-      const worst = sorted[sorted.length - 1];
-      if (!top || !worst) return undefined;
-      return {
-        topName: top.name,
-        topChange: top.change,
-        worstName: worst.name,
-        worstChange: worst.change,
-        countPositive,
-        total: sorted.length,
-      };
-    } catch {
-      return undefined;
-    }
-  }
-
-  /** #4922 (c): recent earnings surprises + upcoming density for the brief.
-   * RPC-backed (earnings are not bootstrap-hydrated); failures degrade to
-   * undefined — the brief simply omits the earnings block. */
-  private async _collectEarningsContext(): Promise<import('@/services/daily-market-brief').EarningsBriefContext | undefined> {
-    try {
-      const { MarketServiceClient } = await import('@/generated/client/worldmonitor/market/v1/service_client');
-      const { getRpcBaseUrl } = await import('@/services/rpc-client');
-      const client = new MarketServiceClient(getRpcBaseUrl(), { fetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) });
-      const today = new Date();
-      const past = new Date(today.getTime() - 7 * 86400_000);
-      const future = new Date(today.getTime() + 14 * 86400_000);
-      const resp = await client.listEarningsCalendar({
-        fromDate: past.toISOString().slice(0, 10),
-        toDate: future.toISOString().slice(0, 10),
-      });
-      const earnings = resp.earnings ?? [];
-      if (resp.unavailable || earnings.length === 0) return undefined;
-      const { buildEarningsBriefContext } = await import('@/services/daily-market-brief');
-      return buildEarningsBriefContext(earnings, today.toISOString().slice(0, 10));
-    } catch {
-      return undefined;
-    }
-  }
-
-  async loadMarketImplications(): Promise<void> {
-    if (!hasPremiumAccess()) return;
-    if (this.ctx.isDestroyed || this.ctx.inFlight.has('marketImplications')) return;
-    this.ctx.inFlight.add('marketImplications');
-    try {
-      const data = await fetchMarketImplications(getActiveFrameworkForPanel('market-implications')?.id ?? '');
-      if (!data) {
-        this.callPanel('market-implications', 'showUnavailable');
-        return;
-      }
-      if (data.degraded || data.cards.length === 0) {
-        this.callPanel('market-implications', 'showUnavailable');
-        return;
-      }
-      this.callPanel('market-implications', 'renderImplications', data, 'live');
-    } catch {
-      this.callPanel('market-implications', 'showUnavailable');
-    } finally {
-      this.ctx.inFlight.delete('marketImplications');
-    }
-  }
-
-  async loadPredictions(): Promise<void> {
-    try {
-      const predictions = await fetchPredictions({ region: this.ctx.resolvedLocation });
-      this.ctx.latestPredictions = predictions;
-      (this.ctx.panels['polymarket'] as PredictionPanel | undefined)?.renderPredictions(predictions);
-
-      this.ctx.statusPanel?.updateFeed('Polymarket', { status: 'ok', itemCount: predictions.length });
-      this.ctx.statusPanel?.updateApi('Polymarket', { status: 'ok' });
-      dataFreshness.recordUpdate('polymarket', predictions.length);
-      dataFreshness.recordUpdate('predictions', predictions.length);
-
-      void this.runCorrelationAnalysis();
-    } catch (error) {
-      this.ctx.statusPanel?.updateFeed('Polymarket', { status: 'error', errorMessage: String(error) });
-      this.ctx.statusPanel?.updateApi('Polymarket', { status: 'error' });
-      dataFreshness.recordError('polymarket', String(error));
-      dataFreshness.recordError('predictions', String(error));
-    }
-  }
-
-  async loadForecasts(): Promise<void> {
-    try {
-      const hydrated = getHydratedData('forecasts') as { predictions?: import('@/generated/client/worldmonitor/forecast/v1/service_client').Forecast[]; generatedAt?: number } | undefined;
-      if (hydrated?.predictions?.length) {
-        this.callPanel('forecast', 'updateForecasts', hydrated.predictions, {
-          generatedAt: hydrated.generatedAt || 0,
-          degraded: false,
-          stale: false,
-          error: '',
-        });
-        return;
-      }
-      const { fetchForecastFeed } = await import('@/services/forecast');
-      const feed = await fetchForecastFeed();
-      this.callPanel('forecast', 'updateForecasts', feed.forecasts, {
-        generatedAt: feed.generatedAt,
-        degraded: feed.degraded,
-        stale: feed.stale,
-        error: feed.error,
-      });
-    } catch {
-      this.callPanel('forecast', 'updateForecasts', [], {
-        generatedAt: 0,
-        degraded: false,
-        stale: false,
-        error: 'forecast_request_failed',
-      });
-    }
-  }
-
-  async loadSimulationOutcome(): Promise<void> {
-    try {
-      const { fetchSimulationOutcome } = await import('@/services/forecast');
-      const json = await fetchSimulationOutcome();
-      if (json) this.callPanel('forecast', 'updateSimulation', json);
-    } catch { /* silent fail — simulation data is supplementary */ }
-  }
 
   async loadNatural(): Promise<void> {
     const [earthquakeResult, eonetResult] = await Promise.allSettled([
@@ -3106,9 +2471,7 @@ export class DataLoaderManager implements AppModule {
       this.ctx.map?.setMilitaryFlights(flights, flightClusters);
       this.ctx.map?.setMilitaryVessels(vessels, vesselClusters);
       this.ctx.map?.updateMilitaryForEscalation(flights, vessels);
-      this.loadCachedPosturesForBanner();
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.setMilitaryFlights(flights);
+      this.updateStrategicPosture(flights);
       const hasData = flights.length > 0 || vessels.length > 0;
       this.ctx.map?.setLayerReady('military', hasData);
       const militaryCount = flights.length + vessels.length;
@@ -3163,9 +2526,7 @@ export class DataLoaderManager implements AppModule {
         await this.runMilitarySurgeAnalysis(flightData.flights);
       }
 
-      this.loadCachedPosturesForBanner();
-      const insightsPanel = this.ctx.panels['insights'] as InsightsPanel | undefined;
-      insightsPanel?.setMilitaryFlights(flightData.flights);
+      this.updateStrategicPosture(flightData.flights);
 
       const hasData = flightData.flights.length > 0 || vesselData.vessels.length > 0;
       this.ctx.map?.setLayerReady('military', hasData);
@@ -3210,17 +2571,21 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  private async loadCachedPosturesForBanner(): Promise<void> {
-    try {
-      const data = await fetchCachedTheaterPosture();
-      if (data && data.postures.length > 0) {
-        this.callbacks.renderCriticalBanner(data.postures);
-        const posturePanel = this.ctx.panels['strategic-posture'] as StrategicPosturePanel | undefined;
-        posturePanel?.updatePostures(data);
-      }
-    } catch (error) {
-      console.warn('[App] Failed to load cached postures for banner:', error);
-    }
+  /**
+   * Computes theater posture client-side from the flight list loadMilitary()
+   * already has in hand (no Redis/Railway dependency — see
+   * StrategicPosturePanel for the rationale) and feeds both the critical
+   * banner and the Strategic Posture panel, if mounted.
+   */
+  private updateStrategicPosture(flights: MilitaryFlight[]): void {
+    void import('@/services/military-surge').then(({ getTheaterPostureSummaries }) => {
+      const postures = getTheaterPostureSummaries(flights);
+      this.callbacks.renderCriticalBanner(postures);
+      const posturePanel = this.ctx.panels['strategic-posture'] as StrategicPosturePanel | undefined;
+      posturePanel?.updatePostures(postures);
+    }).catch((error) => {
+      console.warn('[App] Failed to compute theater posture:', error);
+    });
   }
 
   async loadFredData(): Promise<void> {
@@ -3340,49 +2705,6 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  async loadGlobalTenders(filters?: GlobalTenderFilters, append = false): Promise<void> {
-    const procurementPanel = this.ctx.panels['global-procurement'] as GlobalProcurementPanel | undefined;
-    if (!procurementPanel) return;
-    const requestGeneration = ++this.globalTenderGeneration;
-    const requestFilters = filters ?? this.globalTenderFilters;
-    this.globalTenderFilters = { ...requestFilters, cursor: '' };
-    procurementPanel.setRequestHandler((nextFilters, shouldAppend) => {
-      void this.loadGlobalTenders(nextFilters, shouldAppend);
-    });
-    if (!hasPremiumAccess()) {
-      procurementPanel?.clear();
-      return;
-    }
-    procurementPanel.setLoading(true, append);
-    try {
-      const { fetchGlobalTenders } = await import('@/services/global-tenders');
-      const data = await fetchGlobalTenders(requestFilters);
-      if (requestGeneration !== this.globalTenderGeneration) return;
-      if (!hasPremiumAccess()) {
-        procurementPanel.clear();
-        return;
-      }
-      procurementPanel.update(data, append);
-      this.ctx.statusPanel?.updateApi('Global Procurement', {
-        status: !data.dataAvailable ? 'error' : ['partial', 'stale'].includes(data.availability) ? 'warning' : 'ok',
-      });
-    } catch (error) {
-      if (requestGeneration !== this.globalTenderGeneration || !hasPremiumAccess()) return;
-      console.warn('[App] Global tenders failed:', error);
-      procurementPanel.showUnavailable();
-      this.ctx.statusPanel?.updateApi('Global Procurement', { status: 'error' });
-    }
-  }
-
-  async clearGlobalTenders(): Promise<void> {
-    this.globalTenderGeneration += 1;
-    this.globalTenderFilters = {};
-    const procurementPanel = this.ctx.panels['global-procurement'] as GlobalProcurementPanel | undefined;
-    procurementPanel?.clear();
-    const { clearGlobalTenderCache } = await import('@/services/global-tenders');
-    clearGlobalTenderCache();
-  }
-
   async loadBisData(): Promise<void> {
     const economicPanel = this.ctx.panels['economic'] as EconomicPanel;
     try {
@@ -3417,63 +2739,6 @@ export class DataLoaderManager implements AppModule {
       console.error('[App] BLS data failed:', e);
       this.ctx.statusPanel?.updateApi('BLS-Series', { status: 'error' });
       dataFreshness.recordError('bls', String(e));
-    }
-  }
-
-  async loadTradePolicy(): Promise<void> {
-    // Trade-policy is PRO-gated. Short-circuit for anonymous/free users so
-    // we don't fire 6 RPCs that all 401 on every page load — fixes the
-    // console-noise + Sentry-noise bug from the 2026-04-22 trace.
-    if (!hasPremiumAccess()) return;
-    const tradePanel = this.ctx.panels['trade-policy'] as TradePolicyPanel | undefined;
-    if (!tradePanel) return;
-
-    try {
-      const {
-        fetchTradeRestrictions, fetchTariffTrends, fetchTradeFlows,
-        fetchTradeBarriers, fetchCustomsRevenue, fetchComtradeFlows,
-      } = await import('@/services/trade');
-      const [restrictions, tariffs, flows, barriers, revenue, comtrade] = await Promise.allSettled([
-        fetchTradeRestrictions([], 50),
-        fetchTariffTrends('840', '156', '', 10),
-        fetchTradeFlows('840', '156', 10),
-        fetchTradeBarriers([], '', 50),
-        fetchCustomsRevenue(),
-        fetchComtradeFlows(),
-      ]);
-
-      const r = restrictions.status === 'fulfilled' ? restrictions.value : null;
-      const ta = tariffs.status === 'fulfilled' ? tariffs.value : null;
-      const fl = flows.status === 'fulfilled' ? flows.value : null;
-      const ba = barriers.status === 'fulfilled' ? barriers.value : null;
-      const rev = revenue.status === 'fulfilled' ? revenue.value : null;
-      const ct = comtrade.status === 'fulfilled' ? comtrade.value : null;
-
-      if (r) tradePanel.updateRestrictions(r);
-      if (ta) tradePanel.updateTariffs(ta);
-      if (fl) tradePanel.updateFlows(fl);
-      if (ba) tradePanel.updateBarriers(ba);
-      if (rev) tradePanel.updateRevenue(rev);
-      if (ct) tradePanel.updateComtradeFlows(ct);
-
-      const wtoItems = (r?.restrictions?.length ?? 0) + (ta?.datapoints?.length ?? 0) + (fl?.flows?.length ?? 0) + (ba?.barriers?.length ?? 0);
-      const anyUnavailable = r?.upstreamUnavailable || ta?.upstreamUnavailable || fl?.upstreamUnavailable || ba?.upstreamUnavailable;
-
-      this.ctx.statusPanel?.updateApi('WTO', { status: anyUnavailable ? 'warning' : wtoItems > 0 ? 'ok' : 'error' });
-
-      if (wtoItems > 0) {
-        dataFreshness.recordUpdate('wto_trade', wtoItems);
-      } else if (anyUnavailable) {
-        dataFreshness.recordError('wto_trade', 'WTO upstream temporarily unavailable');
-      }
-      if (rev?.months?.length) {
-        dataFreshness.recordUpdate('treasury_revenue', rev.months.length);
-      }
-    } catch (e) {
-      console.error('[App] Trade policy failed:', e);
-      this.callPanel('trade-policy', 'showError', undefined, () => void this.loadTradePolicy());
-      this.ctx.statusPanel?.updateApi('WTO', { status: 'error' });
-      dataFreshness.recordError('wto_trade', String(e));
     }
   }
 
@@ -4009,14 +3274,4 @@ export class DataLoaderManager implements AppModule {
     }
   }
 
-  async loadCrossSourceSignals(): Promise<void> {
-    try {
-      const result = await fetchCrossSourceSignals();
-      this.callPanel('cross-source-signals', 'setData', result);
-      dataFreshness.recordUpdate('cross-source-signals' as DataSourceId, result.signals?.length ?? 0);
-    } catch (error) {
-      console.error('[App] Cross-source signals fetch failed:', error);
-      this.callPanel('cross-source-signals', 'showFetchError');
-    }
-  }
 }

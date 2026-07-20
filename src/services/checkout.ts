@@ -75,7 +75,6 @@ const CHECKOUT_REFERRAL_PARAM = 'checkoutReferral';
 const CHECKOUT_DISCOUNT_PARAM = 'checkoutDiscount';
 const PENDING_CHECKOUT_KEY = 'wm-pending-checkout';
 const POST_CHECKOUT_FLAG_KEY = 'wm-post-checkout';
-const APP_CHECKOUT_BASE_URL = 'https://worldmonitor.app/dashboard';
 
 /**
  * Session flag set just before the post-overlay reload. Lets panel-layout
@@ -599,7 +598,7 @@ export function buildCheckoutLaunchUrl(
   productId: string,
   options?: { referralCode?: string; discountCode?: string },
 ): string {
-  const url = new URL(APP_CHECKOUT_BASE_URL);
+  const url = new URL('/dashboard', window.location.origin);
   url.searchParams.set(CHECKOUT_PRODUCT_PARAM, productId);
   if (options?.referralCode) {
     url.searchParams.set(CHECKOUT_REFERRAL_PARAM, options.referralCode);
@@ -1061,7 +1060,7 @@ function renderCheckoutErrorSurface(
   fallbackToPricingPage: boolean,
 ): void {
   if (fallbackToPricingPage) {
-    window.location.assign('https://worldmonitor.app/pro');
+    window.location.assign('/pro');
     return;
   }
   showCheckoutErrorToast(error.userMessage);

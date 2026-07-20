@@ -15,8 +15,6 @@ export const HEALTH_CHECK_SOURCE_MAP: Record<string, readonly DataSourceId[]> = 
   climateAnomalies: ['climate'],
   climateDisasters: ['climate'],
   climateAirQuality: ['climate'],
-  predictionMarkets: ['polymarket'],
-  forecasts: ['predictions'],
   pizzint: ['pizzint'],
   gpsjam: ['gpsjam'],
   securityAdvisories: ['security_advisories'],

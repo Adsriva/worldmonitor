@@ -7,8 +7,6 @@ export type DataSourceId =
   | 'gdelt'
   | 'gdelt_doc'
   | 'rss'
-  | 'polymarket'
-  | 'predictions'
   | 'pizzint'
   | 'outages'
   | 'cyber_threats'

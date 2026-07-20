@@ -7,6 +7,10 @@ const DISMISSED_KEY = 'wm-community-dismissed-v2';
 const DISCUSSION_URL = 'https://discord.gg/re63kWKxaz';
 
 export function mountCommunityWidget(): void {
+  // Local self-hosted build: community/Discord widget disabled.
+  return;
+
+  // eslint-disable-next-line no-unreachable
   if (getDismissed(DISMISSED_KEY)) return;
   if (document.querySelector('.community-widget')) return;
 
